@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { getFinancePayouts, getFinancePayoutsByVendor } from '../../api/finance'
+import { getFinancePayouts, getFinancePayoutsByVendor, refreshSettlementPayout } from '../../api/finance'
 import { ApiError } from '../../api/client'
 import SearchableSelect from '../../components/SearchableSelect'
 
@@ -91,6 +91,7 @@ function PayoutDetailModal({ item, onClose }) {
     ['IFSC', bank.ifsc || '—'],
     ['Settlement Date', fmtDate(item.settlementDate)],
     ['Payout Reference', item.payoutId || '—'],
+    ...(item.failureReason ? [['Failure Reason', item.failureReason]] : []),
     ['Created', fmtDateTime(item.createdAt)],
   ]
   return (
@@ -323,6 +324,8 @@ export default function PayoutsPage() {
   const [viewItem, setViewItem] = useState(null)
   const [groupByVendor, setGroupByVendor] = useState(false)
   const [viewingVendor, setViewingVendor] = useState(null)
+  const [checkingId, setCheckingId] = useState(null)
+  const [checkError, setCheckError] = useState('')
 
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState({ status: '', city: '', category: '', from: '', to: '' })
@@ -352,6 +355,20 @@ export default function PayoutsPage() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load()'s own setState calls are the fetch-on-filter-change trigger, not a derived-render value
   useEffect(() => { load() }, [load])
+
+  // Asks Cashfree where an automatic payout stands now, then reloads the list.
+  const handleCheckStatus = async (id) => {
+    setCheckingId(id)
+    setCheckError('')
+    try {
+      await refreshSettlementPayout(id)
+      load()
+    } catch (err) {
+      setCheckError(err instanceof ApiError ? err.message : 'Could not check the payout status.')
+    } finally {
+      setCheckingId(null)
+    }
+  }
 
   const anyFilter = filters.status || filters.city || filters.category || filters.from || filters.to
 
@@ -416,6 +433,7 @@ export default function PayoutsPage() {
 
       {invalidRange && <div className="bg-danger/8 text-danger rounded-xl px-4 py-3 text-sm font-semibold">"From" date is after "To" date.</div>}
       {error && <div className="bg-danger/8 text-danger rounded-xl px-4 py-3 text-sm font-semibold">{error}</div>}
+      {checkError && <div className="bg-danger/8 text-danger rounded-xl px-4 py-3 text-sm font-semibold">{checkError}</div>}
 
       {groupByVendor ? (
         <VendorPayoutsTable params={params} invalidRange={invalidRange} onViewVendor={setViewingVendor} />
@@ -448,7 +466,16 @@ export default function PayoutsPage() {
                       {v.bank?.accountMasked && <span className="text-slate-400"> · {v.bank.accountMasked}</span>}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{fmtDate(v.settlementDate)}</td>
-                    <td className="px-4 py-3"><span className={`px-2.5 py-1 rounded-full text-xs font-bold ${STATUS_STYLES[v.status] || 'bg-slate-100 text-slate-500'}`}>{v.status}</span></td>
+                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${STATUS_STYLES[v.status] || 'bg-slate-100 text-slate-500'}`}>{v.status}</span>
+                      {v.mode === 'AUTO' && <span className="ml-1.5 text-[10px] font-bold text-brand bg-brand/10 rounded-md px-1.5 py-0.5">Auto</span>}
+                      {v.status === 'FAILED' && v.failureReason && <p className="text-[10px] text-danger mt-1 max-w-[180px]">{v.failureReason}</p>}
+                      {v.mode === 'AUTO' && (v.status === 'QUEUED' || v.status === 'PROCESSING') && (
+                        <button onClick={() => handleCheckStatus(v._id)} disabled={checkingId === v._id} className="block text-[11px] font-bold text-brand hover:underline mt-1 disabled:opacity-50">
+                          {checkingId === v._id ? 'Checking...' : 'Check status'}
+                        </button>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{fmtMoney(v.gst?.gstOnCommission)}</td>
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       <button onClick={() => openReceipt(v)} className="inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline">

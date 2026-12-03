@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   getVendorSettlementSummary, getVendorPendingCommissions, getVendorSettlementHistory, markVendorPaymentDone,
+  getPayoutConfig, payVendorViaCashfree,
 } from '../../api/finance'
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
 
-const fmtMoney = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
+const fmtMoney = n => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+const fmtPaise = n => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const fmtDate = d => (d ? new Date(d).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : '—')
 const fmtDateTime = d => (d ? new Date(d).toLocaleString('en-IN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
 
@@ -26,9 +28,124 @@ const IconCheck = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="no
 const IconHistory = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 106 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
 const IconX = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
 
+// Copies a value (account number, IFSC) so it can be pasted into the bank app instead of typed.
+function CopyButton({ value, label }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async (e) => {
+    e.stopPropagation()
+    try {
+      await navigator.clipboard.writeText(String(value))
+    } catch {
+      // clipboard not available (older browser / not https): select the text the old way
+      const t = document.createElement('textarea')
+      t.value = String(value)
+      document.body.appendChild(t)
+      t.select()
+      try { document.execCommand('copy') } catch { /* nothing more to try */ }
+      document.body.removeChild(t)
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+  return (
+    <button type="button" onClick={copy} aria-label={`Copy ${label}`} className={`shrink-0 text-[11px] font-bold rounded-lg px-2.5 py-1 border transition-colors ${copied ? 'border-success/40 bg-success/10 text-success' : 'border-slate-200 bg-white text-slate-500 hover:text-brand hover:border-brand/40'}`}>
+      {copied ? 'Copied ✓' : 'Copy'}
+    </button>
+  )
+}
+
+const NO_BAR = '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+
+// The vendor's photo; the first letter of the name shows when there is none or it cannot be loaded.
+function VendorAvatar({ business, size }) {
+  const [broken, setBroken] = useState(false)
+  const box = size === 'lg' ? 'w-10 h-10 rounded-xl text-base' : 'w-8 h-8 rounded-lg text-xs'
+  return business.profileImg && !broken
+    ? <img src={business.profileImg} alt={business.username} onError={() => setBroken(true)} className={`${box} object-cover shrink-0`} />
+    : <div className={`${box} bg-slate-100 flex items-center justify-center text-slate-400 font-black shrink-0`}>{business.username?.[0]?.toUpperCase()}</div>
+}
+
+/* ── How one booking's vendor payout is worked out (same rule the server uses when it books the commission) ── */
+function PayoutBreakdown({ c }) {
+  const b = c.booking || {}
+  const total = Number(b.totalAmount) || 0
+  const hasParts = total > 0 && b.vendorSubtotal != null
+  if (!hasParts) {
+    return (
+      <p className="text-xs text-slate-500">
+        Booking amount {fmtPaise(c.bookingAmount)} − commission {fmtPaise(c.commissionAmount)} ({c.commissionRate}%) = vendor payout {fmtPaise(c.vendorRevenue)}.
+        This older booking has no price details saved, so the earlier steps cannot be shown.
+      </p>
+    )
+  }
+  const vendorPrice = (Number(b.vendorSubtotal) || 0) + (Number(b.facilitiesTotal) || 0)
+  const markup = Math.max((Number(b.subtotal) || 0) - (Number(b.vendorSubtotal) || 0), 0)
+  const gst = Number(b.gstAmount) || 0
+  const online = b.paymentMethod === 'ONLINE'
+  const share = online && total > 0 ? Math.min((Number(b.amountPaid) || 0) / total, 1) : 1
+  const partial = share < 0.9999
+  const rows = [
+    ['1', 'The customer’s total bill', fmtPaise(total), 'Everything the customer was charged.'],
+    ['2', `− GST`, fmtPaise(gst), 'Tax; it is not the vendor’s money.'],
+    ['3', `− Platform markup`, fmtPaise(markup), 'Added on top of the vendor’s price; it is Jashanz revenue.'],
+    ['4', '= Vendor’s own price', fmtPaise(vendorPrice), 'What the vendor listed (services + add-ons), before markup and tax.'],
+    ...(partial
+      ? [
+          ['5', `× Share paid through Jashanz (${Math.round(share * 100)}%)`, fmtPaise(c.bookingAmount), `The customer paid ${fmtPaise(b.amountPaid)} online (advance). Only this part of the vendor’s price came through Jashanz.`],
+          ['', 'The rest, collected by the vendor in person', fmtPaise(vendorPrice - c.bookingAmount), 'Not part of this payout, and no commission is taken on it.'],
+        ]
+      : [['5', 'Counted for commission', fmtPaise(c.bookingAmount), 'The whole vendor price was paid through Jashanz.']]),
+    ['6', `− Commission (${c.commissionRate}%)`, fmtPaise(c.commissionAmount), `${c.commissionRate}% of the amount in step 5, the rate fixed for this booking.`],
+    ['7', '= Vendor payout (what we pay)', fmtPaise(c.vendorRevenue), 'Step 5 minus step 6.'],
+  ]
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <table className="w-full text-xs">
+        <tbody className="divide-y divide-slate-100">
+          {rows.map(([n, label, value, note]) => (
+            <tr key={label} className={n === '7' ? 'bg-success/5' : ''}>
+              <td className="pl-3 pr-2 py-2 w-6 text-slate-400 font-bold">{n}</td>
+              <td className={`py-2 pr-3 font-semibold ${n === '7' ? 'text-slate-900' : 'text-slate-700'}`}>{label}</td>
+              <td className={`py-2 pr-3 text-right whitespace-nowrap ${n === '7' ? 'font-black text-slate-900' : 'font-bold text-slate-700'}`}>{value}</td>
+              <td className="py-2 pr-3 text-slate-400">{note}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/* ── The working of one booking's payout, in a popup of its own ── */
+function PayoutBreakdownModal({ c, onClose }) {
+  const b = c.booking || {}
+  return (
+    <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
+          <div>
+            <h3 className="font-black text-slate-800 text-base">How this payout was worked out</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {b.user?.name || b.bookerBusiness?.username || 'Customer'} · booking of {fmtDate(b.bookingDate)} · completed {fmtDateTime(c.createdAt)}
+            </p>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"><IconX /></button>
+        </div>
+        <div className={`overflow-y-auto overflow-x-hidden p-6 ${NO_BAR}`}>
+          <PayoutBreakdown c={c} />
+        </div>
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 shrink-0">
+          <button onClick={onClose} className="bg-slate-100 text-slate-600 rounded-xl px-4 py-2 text-sm font-bold hover:bg-slate-200">Close</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── Vendor Detail Modal — overview + the bookings/commissions making up the pending total ── */
-function VendorDetailModal({ row, onClose, onMarkPaid }) {
+function VendorDetailModal({ row, onClose, onMarkPaid, onPayCashfree, payoutEnabled }) {
   const [commissions, setCommissions] = useState([])
+  const [openBreakdown, setOpenBreakdown] = useState(null) // the commission row whose payout working is open in its popup
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [dateFilter, setDateFilter] = useState({ from: '', to: '' })
@@ -54,6 +171,7 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
   const anyDateFilter = dateFilter.from || dateFilter.to
 
   const toggleOne = (id) => {
+    if (commissions.some(c => c._id === id && c.payout)) return
     setSelectedIds(prev => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -61,21 +179,21 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
       return next
     })
   }
-  const allSelected = commissions.length > 0 && selectedIds.size === commissions.length
+  // bookings already inside a running Cashfree payout cannot be picked again
+  const selectable = commissions.filter(c => !c.payout)
+  const allSelected = selectable.length > 0 && selectedIds.size === selectable.length
   const toggleAll = () => {
-    setSelectedIds(allSelected ? new Set() : new Set(commissions.map(c => c._id)))
+    setSelectedIds(allSelected ? new Set() : new Set(selectable.map(c => c._id)))
   }
   const selectedCommissions = commissions.filter(c => selectedIds.has(c._id))
   const selectedTotal = selectedCommissions.reduce((sum, c) => sum + (c.vendorRevenue || 0), 0)
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-3">
-            {row.business.profileImg
-              ? <img src={row.business.profileImg} alt={row.business.username} className="w-10 h-10 rounded-xl object-cover" />
-              : <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 font-black">{row.business.username?.[0]?.toUpperCase()}</div>}
+            <VendorAvatar business={row.business} size="lg" />
             <div>
               <h3 className="font-black text-slate-800 text-base">{row.business.username}</h3>
               <p className="text-xs text-slate-400">{row.business.category || '—'}</p>
@@ -84,7 +202,7 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
           <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"><IconX /></button>
         </div>
 
-        <div className="overflow-y-auto flex-1 p-6 space-y-5">
+        <div className={`overflow-y-auto overflow-x-hidden flex-1 p-6 space-y-5 ${NO_BAR}`}>
           {/* Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-slate-50 rounded-xl p-3">
@@ -111,20 +229,27 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
             {row.bank ? (
               <div className="grid grid-cols-2 gap-3">
                 {[
-                  ['Account Holder', row.bank.holderName],
-                  ['Account Number', row.bank.accountMasked],
-                  ['Bank', row.bank.bankName],
-                  ['IFSC Code', row.bank.bankIfsc],
-                ].map(([k, v]) => (
+                  ['Account Holder', row.bank.holderName, true],
+                  ['Account Number', row.bank.accountNumber || row.bank.accountMasked, !!row.bank.accountNumber],
+                  ['Bank', row.bank.bankName, false],
+                  ['IFSC Code', row.bank.bankIfsc, true],
+                ].map(([k, v, copyable]) => (
                   <div key={k} className="bg-slate-50 rounded-xl p-3">
                     <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">{k}</p>
-                    <p className="text-sm font-bold text-slate-800">{v || '—'}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-slate-800 break-all">{v || '—'}</p>
+                      {copyable && v && <CopyButton value={v} label={k} />}
+                    </div>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="text-sm text-slate-400">No bank details on file for this vendor.</p>
             )}
+            <p className="mt-3 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+              Paying by hand: send the money from your bank (use Copy to paste the details), then click Mark Payment as Done with the bank’s reference (UTR).
+              With “Pay via Cashfree” (when available) the money is sent for you; do not also pay the same bookings by hand.
+            </p>
           </div>
 
           {/* Bookings making up the pending total */}
@@ -149,7 +274,7 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
             ) : commissions.length === 0 ? (
               <p className="text-sm text-slate-400 py-8 text-center">{anyDateFilter ? 'No pending bookings in this date range.' : 'No pending bookings for this vendor.'}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div>
                 {anyDateFilter && (
                   <p className="text-xs text-slate-400 mb-2">{commissions.length} booking(s) · {fmtMoney(filteredTotal)} in this range</p>
                 )}
@@ -159,7 +284,7 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
                       <th className="pb-2 pr-2 w-8">
                         <input type="checkbox" checked={allSelected} onChange={toggleAll} className="w-3.5 h-3.5 rounded accent-brand cursor-pointer" />
                       </th>
-                      {['Customer', 'Booking Date', 'Booking Amount', 'Commission', 'Vendor Payout', 'Completed On'].map(h => (
+                      {['Customer', 'Booking Date', 'Booking Amount', 'Commission', 'Vendor Payout', 'Completed On', 'How?'].map(h => (
                         <th key={h} className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide pb-2 whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
@@ -168,14 +293,25 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
                     {commissions.map(c => (
                       <tr key={c._id} className="hover:bg-slate-50 cursor-pointer" onClick={() => toggleOne(c._id)}>
                         <td className="py-2.5 pr-2" onClick={e => e.stopPropagation()}>
-                          <input type="checkbox" checked={selectedIds.has(c._id)} onChange={() => toggleOne(c._id)} className="w-3.5 h-3.5 rounded accent-brand cursor-pointer" />
+                          <input type="checkbox" checked={selectedIds.has(c._id)} disabled={Boolean(c.payout)} onChange={() => toggleOne(c._id)} className="w-3.5 h-3.5 rounded accent-brand cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed" />
                         </td>
                         <td className="py-2.5 pr-3 font-semibold text-slate-700 whitespace-nowrap">{c.booking?.user?.name || c.booking?.bookerBusiness?.username || '—'}</td>
                         <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap">{fmtDate(c.booking?.bookingDate)}</td>
                         <td className="py-2.5 pr-3 text-slate-700 whitespace-nowrap">{fmtMoney(c.bookingAmount)}</td>
                         <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap">{fmtMoney(c.commissionAmount)} ({c.commissionRate}%)</td>
-                        <td className="py-2.5 pr-3 font-bold text-slate-800 whitespace-nowrap">{fmtMoney(c.vendorRevenue)}</td>
-                        <td className="py-2.5 text-slate-500 whitespace-nowrap">{fmtDateTime(c.createdAt)}</td>
+                        <td className="py-2.5 pr-3 font-bold text-slate-800 whitespace-nowrap">
+                          {fmtMoney(c.vendorRevenue)}
+                          {c.payout && <span className="ml-2 text-[10px] font-bold text-info bg-info/10 rounded-md px-1.5 py-0.5">In payout</span>}
+                        </td>
+                        <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap">{fmtDateTime(c.createdAt)}</td>
+                        <td className="py-2.5" onClick={e => e.stopPropagation()}>
+                          <button
+                            onClick={() => setOpenBreakdown(c)}
+                            className="text-xs font-bold text-brand hover:underline whitespace-nowrap"
+                          >
+                            Breakdown
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -191,14 +327,122 @@ function VendorDetailModal({ row, onClose, onMarkPaid }) {
             {selectedIds.size > 0 && (
               <span className="text-xs font-semibold text-slate-500">{selectedIds.size} selected · {fmtMoney(selectedTotal)}</span>
             )}
+            {payoutEnabled && (
+              <button
+                onClick={() => onPayCashfree(row, selectedIds.size > 0 ? selectedCommissions : null)}
+                disabled={row.pendingAmount <= 0 || !row.bank}
+                title={row.bank ? 'Cashfree sends the money to the vendor’s bank account' : 'No bank details on file'}
+                className="bg-brand text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-brand/90 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {selectedIds.size > 0 ? `Pay ${selectedIds.size} via Cashfree` : 'Pay via Cashfree'}
+              </button>
+            )}
             <button
               onClick={() => onMarkPaid(row, selectedIds.size > 0 ? selectedCommissions : null)}
               disabled={row.pendingAmount <= 0}
               className="bg-success text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-success/90 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {selectedIds.size > 0 ? `Pay ${selectedIds.size} Selected Booking(s)` : 'Mark Payment as Done'}
+              {selectedIds.size > 0 ? `Mark ${selectedIds.size} Selected as Paid` : 'Mark Payment as Done'}
             </button>
           </div>
+        </div>
+      </div>
+      {openBreakdown && <PayoutBreakdownModal c={openBreakdown} onClose={() => setOpenBreakdown(null)} />}
+    </div>
+  )
+}
+
+/* ── Pay via Cashfree — Cashfree Payouts sends the money to the vendor's bank. The bookings are locked into the payout
+   first; the bank confirms a little later (webhook / status check), so "Processing" is a normal answer. ── */
+function CashfreePayModal({ row, selectedCommissions, mode, onClose, onDone }) {
+  const isSelectionMode = Boolean(selectedCommissions?.length)
+  const selectedTotal = isSelectionMode ? selectedCommissions.reduce((sum, c) => sum + (c.vendorRevenue || 0), 0) : 0
+  const [amount, setAmount] = useState(String(row.pendingAmount))
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState(null)
+
+  const sendAmount = isSelectionMode ? selectedTotal : Number(amount)
+
+  const handleSend = async () => {
+    let payload
+    if (isSelectionMode) {
+      payload = { commissionIds: selectedCommissions.map(c => c._id) }
+    } else {
+      if (Number.isNaN(sendAmount) || sendAmount < 1) { setError('Minimum payout is ₹1.'); return }
+      if (sendAmount > row.pendingAmount) { setError(`Amount can't exceed the pending total of ${fmtMoney(row.pendingAmount)}.`); return }
+      payload = { amount: sendAmount }
+    }
+    setSubmitting(true)
+    setError('')
+    try {
+      setResult(await payVendorViaCashfree(row.businessId, payload))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not start the payout.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  if (result) {
+    const done = result.status === 'TRANSFERRED'
+    const failed = result.status === 'FAILED'
+    const tone = done ? 'bg-success/10 text-success' : failed ? 'bg-danger/10 text-danger' : 'bg-warning/10 text-warning'
+    return (
+      <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onDone()}>
+        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
+          <div className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto ${tone}`}>{done ? <IconCheck /> : failed ? <IconX /> : <IconHistory />}</div>
+          <div className="text-center">
+            <h3 className="font-black text-slate-800 text-base">{done ? 'Payout Sent' : failed ? 'Payout Failed' : 'Payout Processing'}</h3>
+            <p className="text-sm text-slate-500 mt-1">
+              {done && `${fmtMoney(result.amount)} sent to ${row.business.username}.`}
+              {failed && `${fmtMoney(result.amount)} could not be sent: ${result.failureReason || 'the bank refused it'}. The bookings are back in Pending, nothing was paid.`}
+              {!done && !failed && `${fmtMoney(result.amount)} is on its way to ${row.business.username}. The bank confirms in a few minutes; the status updates by itself (see Vendor Settlement Tracking). Do not pay these bookings again.`}
+            </p>
+            {result.reference && <p className="text-xs text-slate-400 mt-2">Bank reference (UTR): <span className="font-bold text-slate-600">{result.reference}</span></p>}
+          </div>
+          <button onClick={onDone} className="w-full bg-brand text-white rounded-xl px-4 py-2.5 text-sm font-bold hover:bg-brand/90">Done</button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && !submitting && onClose()}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
+        <div>
+          <h3 className="font-black text-slate-800 text-base">Pay {row.business.username} via Cashfree</h3>
+          <p className="text-xs text-slate-400 mt-0.5">Cashfree sends the money straight to the vendor’s bank account.</p>
+        </div>
+
+        {mode === 'TEST' && (
+          <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+            TEST mode: no real money moves. Use this only to try the flow.
+          </p>
+        )}
+
+        <div className="bg-slate-50 rounded-xl p-3 space-y-1 text-sm">
+          <p className="text-slate-500">Account holder: <span className="font-bold text-slate-800">{row.bank?.holderName || '—'}</span></p>
+          <p className="text-slate-500">Account: <span className="font-bold text-slate-800">{row.bank?.accountNumber || row.bank?.accountMasked || '—'}</span> · {row.bank?.bankIfsc || '—'}</p>
+        </div>
+
+        {isSelectionMode ? (
+          <p className="text-sm text-slate-600">{selectedCommissions.length} selected booking(s) · <span className="font-black text-slate-800">{fmtMoney(selectedTotal)}</span></p>
+        ) : (
+          <div>
+            <label className="text-xs font-semibold text-slate-500 mb-1 block">Amount (pending: {fmtMoney(row.pendingAmount)})</label>
+            <input type="number" min="1" step="0.01" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-brand/20" value={amount} onChange={e => setAmount(e.target.value)} />
+            <p className="text-[11px] text-slate-400 mt-1">The oldest pending bookings that fit this amount are paid.</p>
+          </div>
+        )}
+
+        {error && <p className="text-sm text-danger font-semibold">{error}</p>}
+
+        <div className="flex gap-3 pt-1">
+          <button onClick={onClose} disabled={submitting} className="flex-1 bg-slate-100 text-slate-600 rounded-xl px-4 py-2.5 text-sm font-bold hover:bg-slate-200 disabled:opacity-50">Cancel</button>
+          <button onClick={handleSend} disabled={submitting} className="flex-1 bg-brand text-white rounded-xl px-4 py-2.5 text-sm font-bold hover:bg-brand/90 disabled:opacity-50">
+            {submitting ? 'Sending...' : `Send ${fmtMoney(sendAmount || 0)}`}
+          </button>
         </div>
       </div>
     </div>
@@ -231,6 +475,7 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
       if (amt > row.pendingAmount) { setError(`Amount can't exceed the pending total of ${fmtMoney(row.pendingAmount)}.`); return }
       payload = { amount: amt }
     }
+    if (razorpayPayoutId.trim().length < 4) { setError('Enter the bank’s payout reference (UTR / transaction ID). It is the proof that the money was sent.'); return }
     setSubmitting(true)
     setError('')
     try {
@@ -289,6 +534,10 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
             </p>
           )}
 
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2.5 text-xs font-semibold leading-relaxed">
+            Send the money from your bank first. Only then mark it done here, with the bank’s reference (UTR) as proof. Jashanz does not send the money itself.
+          </div>
+
           {error && <div className="bg-danger/8 text-danger rounded-xl px-3 py-2.5 text-xs font-semibold">{error}</div>}
 
           {isSelectionMode ? (
@@ -313,8 +562,8 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
             </select>
           </div>
           <div>
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block mb-1">Payout Reference (optional)</label>
-            <input type="text" placeholder="Transaction / UTR / Razorpay payout ID" className={inputCls} value={razorpayPayoutId} onChange={e => setRazorpayPayoutId(e.target.value)} />
+            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block mb-1">Payout Reference (UTR) <span className="text-danger">*</span></label>
+            <input type="text" required placeholder="UTR / UPI or transaction ID (cash: receipt number)" className={inputCls} value={razorpayPayoutId} onChange={e => setRazorpayPayoutId(e.target.value)} />
           </div>
           <div>
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block mb-1">Note (optional)</label>
@@ -323,7 +572,7 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
         </div>
         <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/50">
           <button onClick={onClose} className="bg-slate-100 text-slate-600 rounded-xl px-4 py-2 text-sm font-bold hover:bg-slate-200">Cancel</button>
-          <button onClick={handleSubmit} disabled={submitting} className="bg-success text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-success/90 disabled:opacity-50">
+          <button onClick={handleSubmit} disabled={submitting || razorpayPayoutId.trim().length < 4} className="bg-success text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-success/90 disabled:opacity-50">
             {submitting ? 'Recording…' : 'Confirm Payment'}
           </button>
         </div>
@@ -418,6 +667,14 @@ export default function VendorSettlementsPage() {
   const [payRow, setPayRow] = useState(null)
   const [paySelectedCommissions, setPaySelectedCommissions] = useState(null)
   const [historyRow, setHistoryRow] = useState(null)
+  const [cashRow, setCashRow] = useState(null)
+  const [cashSelected, setCashSelected] = useState(null)
+  const [payoutConfig, setPayoutConfig] = useState({ enabled: false, mode: 'TEST' })
+
+  // Is "Pay via Cashfree" switched on at the server, and in which mode (TEST = no real money)?
+  useEffect(() => {
+    getPayoutConfig().then(cfg => setPayoutConfig({ enabled: Boolean(cfg?.enabled), mode: cfg?.mode || 'TEST' })).catch(() => {})
+  }, [])
 
   useEffect(() => {
     const t = setTimeout(() => { setDebouncedSearch(search); setPage(1) }, 350)
@@ -442,6 +699,18 @@ export default function VendorSettlementsPage() {
     setViewRow(null)
     setPayRow(row)
     setPaySelectedCommissions(selectedCommissions)
+  }
+
+  const handleCashfreeFromView = (row, selectedCommissions) => {
+    setViewRow(null)
+    setCashRow(row)
+    setCashSelected(selectedCommissions)
+  }
+
+  const handleCashfreeDone = () => {
+    setCashRow(null)
+    setCashSelected(null)
+    load()
   }
 
   const handlePaymentDone = () => {
@@ -497,9 +766,7 @@ export default function VendorSettlementsPage() {
                 <tr key={row.businessId} className="hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => setViewRow(row)}>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      {row.business.profileImg
-                        ? <img src={row.business.profileImg} alt={row.business.username} className="w-8 h-8 rounded-lg object-cover shrink-0" />
-                        : <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-xs font-black shrink-0">{row.business.username?.[0]?.toUpperCase()}</div>}
+                      <VendorAvatar business={row.business} />
                       <p className="font-bold text-slate-800 text-xs">{row.business.username}</p>
                     </div>
                   </td>
@@ -511,6 +778,9 @@ export default function VendorSettlementsPage() {
                   <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center gap-1">
                       <button onClick={() => setViewRow(row)} className="w-7 h-7 flex items-center justify-center rounded-lg bg-info/8 text-info hover:bg-info/15 transition-colors" title="View details"><IconEye /></button>
+                      {canAct && payoutConfig.enabled && (
+                        <button onClick={() => setCashRow(row)} disabled={!row.bank} className="px-2 h-7 flex items-center justify-center rounded-lg bg-brand text-white text-[11px] font-bold hover:bg-brand/90 disabled:opacity-40 disabled:cursor-not-allowed" title="Pay via Cashfree">Cashfree</button>
+                      )}
                       {canAct && (
                         <button onClick={() => setPayRow(row)} className="w-7 h-7 flex items-center justify-center rounded-lg bg-success/8 text-success hover:bg-success/15 transition-colors" title="Mark payment as done"><IconCheck /></button>
                       )}
@@ -538,6 +808,18 @@ export default function VendorSettlementsPage() {
           row={viewRow}
           onClose={() => setViewRow(null)}
           onMarkPaid={canAct ? handleMarkPaidFromView : () => {}}
+          onPayCashfree={handleCashfreeFromView}
+          payoutEnabled={canAct && payoutConfig.enabled}
+        />
+      )}
+
+      {cashRow && (
+        <CashfreePayModal
+          row={cashRow}
+          selectedCommissions={cashSelected}
+          mode={payoutConfig.mode}
+          onClose={() => { setCashRow(null); setCashSelected(null) }}
+          onDone={handleCashfreeDone}
         />
       )}
 

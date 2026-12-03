@@ -43,10 +43,7 @@ import VendorLedgerDetailPage from "./pages/finance/VendorLedgerDetailPage";
 import FinanceRefundsPage from "./pages/finance/RefundsPage";
 import CancellationRefundsPage from "./pages/finance/CancellationRefundsPage";
 import FinanceReportsPage from "./pages/finance/ReportsPage";
-import RechargeManagementPage from "./pages/finance/RechargeManagementPage";
-import CommissionRechargeManagementPage from "./pages/finance/CommissionRechargeManagementPage";
-import AdManagerFeePage from "./pages/finance/AdManagerFeePage";
-import SubscriptionPlansPage from "./pages/finance/SubscriptionPlansPage";
+import FeesAndCommissionPage from "./pages/finance/FeesAndCommissionPage";
 import FinanceLayout from "./components/layout/FinanceLayout";
 
 import AdManagerLoginPage from "./pages/admanager/LoginPage";
@@ -450,41 +447,12 @@ function AppRoutes() {
           }
         />
 
-        <Route
-          path="commission"
-          element={
-            <PagePermissionGuard pageId="financeCommission">
-              <CommissionRechargeManagementPage />
-            </PagePermissionGuard>
-          }
-        />
-
-        <Route
-          path="recharge"
-          element={
-            <PagePermissionGuard pageId="financeRecharge">
-              <RechargeManagementPage />
-            </PagePermissionGuard>
-          }
-        />
-
-        <Route
-          path="admanager-fee"
-          element={
-            <PagePermissionGuard pageId="financeRecharge">
-              <AdManagerFeePage />
-            </PagePermissionGuard>
-          }
-        />
-
-        <Route
-          path="subscription-plans"
-          element={
-            <PagePermissionGuard pageId="financeRecharge">
-              <SubscriptionPlansPage />
-            </PagePermissionGuard>
-          }
-        />
+        {/* Commission, Recharge, AdManager fee and Inquiry-Unlock plans live on one page, as tabs; the page checks access per tab. */}
+        <Route path="fees" element={<FeesAndCommissionPage />} />
+        <Route path="commission" element={<Navigate to="/finance/fees?tab=commission" replace />} />
+        <Route path="recharge" element={<Navigate to="/finance/fees?tab=registration" replace />} />
+        <Route path="admanager-fee" element={<Navigate to="/finance/fees?tab=admanager" replace />} />
+        <Route path="subscription-plans" element={<Navigate to="/finance/fees?tab=plans" replace />} />
 
         <Route
           path="settlements"

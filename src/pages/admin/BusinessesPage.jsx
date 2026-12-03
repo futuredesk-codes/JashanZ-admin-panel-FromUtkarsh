@@ -9,6 +9,17 @@ import GstCheckStatus from '../../components/GstCheckStatus'
 import PanCheckBlock from '../../components/PanCheckBlock'
 import KycChecksReset from '../../components/KycChecksReset'
 
+// the booking type of the business's category (same names as the Categories page)
+const SERVICE_TYPE_LABEL = {
+  SLOT_BASED: 'Slot Based',
+  PACKAGE: 'Package Based',
+  TICKET: 'Ticket Based',
+  PER_HOUR: 'Per Hour Based',
+  PER_DAY: 'Per Day Based',
+  FIXED_PRICE: 'Fixed Price Based',
+  APPOINTMENT: 'Appointment Based',
+}
+
 const STATUSES_LIST = ['PENDING', 'VERIFIED', 'REJECTED']
 const STATUS_LABEL = { PENDING: 'Pending', VERIFIED: 'Approved', REJECTED: 'Rejected' }
 // Where a vendor stands. The list hides registrations whose fee is not paid and removed vendors unless this
@@ -120,6 +131,7 @@ function BusinessDetailModal({ biz, onClose, onVerify }) {
                 ['Email', biz.email || '—'],
                 ['Mobile', `${biz.countryCode || ''} ${biz.phoneNumber || ''}`],
                 ['Category', biz.category?.name || '—'],
+                ['Booking Type', SERVICE_TYPE_LABEL[biz.category?.serviceType] || biz.category?.serviceType || '—'],
                 ['Area', profile.area || '—'],
                 ['Address', profile.address || '—'],
                 ['Rating', profile.averageRating ? `${profile.averageRating} (${profile.totalReviews} reviews)` : 'No reviews yet'],
@@ -452,16 +464,16 @@ export default function BusinessesPage() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50/70 border-b border-slate-100">
               <tr>
-                {['Business','Category','Area','Status','Bookings','Registered','Actions'].map(h => (
+                {['Business','Category','Booking Type','Area','Status','Bookings','Registered','Actions'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-slate-400 uppercase tracking-wide">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-400 text-sm">Loading businesses...</td></tr>
+                <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-400 text-sm">Loading businesses...</td></tr>
               ) : businesses.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-400 text-sm">No businesses match your filters</td></tr>
+                <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-400 text-sm">No businesses match your filters</td></tr>
               ) : businesses.map(biz => (
                 <tr key={biz._id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-4 py-3">
@@ -476,6 +488,13 @@ export default function BusinessesPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600 font-semibold">{biz.category?.name || '—'}</td>
+                  <td className="px-4 py-3">
+                    {biz.category?.serviceType ? (
+                      <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 whitespace-nowrap">
+                        {SERVICE_TYPE_LABEL[biz.category.serviceType] || biz.category.serviceType}
+                      </span>
+                    ) : <span className="text-xs text-slate-400">—</span>}
+                  </td>
                   <td className="px-4 py-3 text-xs text-slate-500">{biz.profile?.area || '—'}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1.5">

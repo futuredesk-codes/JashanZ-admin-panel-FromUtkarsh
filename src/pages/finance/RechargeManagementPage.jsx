@@ -1,45 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getPricing, updateFee, getWalletTransactions, deleteTransaction, getFinanceRegistrationFeeRates, setFinanceCategoryRegistrationFee } from '../../api/finance'
+import { getPricing, updateFee, getFinanceRegistrationFeeRates, setFinanceCategoryRegistrationFee } from '../../api/finance'
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
 import SearchableSelect from '../../components/SearchableSelect'
 
-const IconEye = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-const IconTrash = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
-const IconX = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-
-function DetailRow({ label, children }) {
-  return (
-    <div>
-      <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide mb-1">{label}</p>
-      <div className="text-sm text-slate-700">{children}</div>
-    </div>
-  )
-}
-
-const TYPE_LABELS = {
-  CREDIT_PURCHASE: 'Purchase',
-  CREDIT_REFERRAL: 'Referral Credit',
-  DEBIT_BOOST: 'Ad Boost',
-  DEBIT_LEAD_UNLOCK: 'Lead Unlock',
-}
-
-const TYPE_CLS = {
-  CREDIT_PURCHASE: 'bg-success/10 text-success',
-  CREDIT_REFERRAL: 'bg-info/10 text-info',
-  DEBIT_BOOST: 'bg-warning/10 text-warning',
-  DEBIT_LEAD_UNLOCK: 'bg-slate-100 text-slate-500',
-}
-
-// Purchase-type transactions carry a `meta.source` when they came from a
-// specific self-serve flow (subscription/AdManager) rather than a plain coin
-// pack — surfaces which pricing knob actually generated the money.
-function sourceLabel(item) {
-  if (item.type !== 'CREDIT_PURCHASE') return null
-  if (item.meta?.subscriptionPlan) return `Subscription — ${item.meta.subscriptionPlan}`
-  if (item.meta?.source === 'AD_MANAGER_ACCESS') return 'AdManager Access'
-  return 'Coin Pack'
-}
 
 function FeeEditor({ label, keyName, valueInPaise, onSaved }) {
   const [editing, setEditing] = useState(false)
@@ -244,46 +208,6 @@ function RegistrationFeeOverrideCard() {
   )
 }
 
-function TransactionDetailModal({ transaction, onClose }) {
-  return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-          <h3 className="font-black text-slate-800">Transaction Details</h3>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"><IconX /></button>
-        </div>
-        <div className="p-6 space-y-4">
-          <DetailRow label="Business">{transaction.business?.username ?? '—'}</DetailRow>
-          <div className="grid grid-cols-2 gap-4">
-            <DetailRow label="Type">
-              <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${TYPE_CLS[transaction.type] || 'bg-slate-100 text-slate-500'}`}>{TYPE_LABELS[transaction.type] ?? transaction.type}</span>
-            </DetailRow>
-            <DetailRow label="Source">{sourceLabel(transaction) ?? '—'}</DetailRow>
-            <DetailRow label="Coins">{transaction.coins}</DetailRow>
-            <DetailRow label="Amount Paid">{transaction.amountPaid ? `₹${transaction.amountPaid}` : '—'}</DetailRow>
-          </div>
-          <DetailRow label="Order ID">
-            <span className="font-mono text-xs break-all">{transaction.razorpayOrderId ?? '—'}</span>
-          </DetailRow>
-          {transaction.meta && Object.keys(transaction.meta).length > 0 && (
-            <DetailRow label="Additional Details">
-              <div className="bg-slate-50 rounded-xl px-3 py-2 space-y-1">
-                {Object.entries(transaction.meta).map(([key, value]) => (
-                  <div key={key} className="flex items-center justify-between gap-3 text-xs">
-                    <span className="text-slate-400 font-semibold">{key}</span>
-                    <span className="text-slate-700 text-right break-all">{typeof value === 'object' ? JSON.stringify(value) : String(value)}</span>
-                  </div>
-                ))}
-              </div>
-            </DetailRow>
-          )}
-          <DetailRow label="Date">{new Date(transaction.createdAt).toLocaleString()}</DetailRow>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 export default function RechargeManagementPage() {
   const { can } = usePermissions()
   const canEditRates = can('financeRecharge', 'FULL')
@@ -291,13 +215,6 @@ export default function RechargeManagementPage() {
   const [pricing, setPricing] = useState(null)
   const [pricingLoading, setPricingLoading] = useState(true)
   const [pricingError, setPricingError] = useState('')
-
-  const [transactions, setTransactions] = useState([])
-  const [typeFilter, setTypeFilter] = useState('')
-  const [txLoading, setTxLoading] = useState(true)
-  const [txError, setTxError] = useState('')
-  const [viewingTx, setViewingTx] = useState(null)
-  const [deletingId, setDeletingId] = useState(null)
 
   const loadPricing = useCallback(async () => {
     setPricingLoading(true)
@@ -311,48 +228,13 @@ export default function RechargeManagementPage() {
     }
   }, [])
 
-  const loadTransactions = useCallback(async () => {
-    setTxLoading(true)
-    setTxError('')
-    try {
-      // AdManager Access / Subscription payments now have their own pages
-      // with their own transaction logs — excluded here so they don't show
-      // twice.
-      const data = await getWalletTransactions({
-        ...(typeFilter ? { type: typeFilter } : {}),
-        excludeSources: 'AD_MANAGER_ACCESS,SUBSCRIPTION',
-        limit: 50,
-      })
-      setTransactions(data.items || [])
-    } catch (err) {
-      setTxError(err instanceof ApiError ? err.message : 'Failed to load transactions.')
-    } finally {
-      setTxLoading(false)
-    }
-  }, [typeFilter])
-
   useEffect(() => { (async () => { await loadPricing() })() }, [loadPricing])
-  useEffect(() => { (async () => { await loadTransactions() })() }, [loadTransactions])
-
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this transaction? It will be hidden from this list but kept in the database for records.')) return
-    setDeletingId(id)
-    setTxError('')
-    try {
-      await deleteTransaction(id)
-      setTransactions(prev => prev.filter(t => t._id !== id))
-    } catch (err) {
-      setTxError(err instanceof ApiError ? err.message : 'Failed to delete transaction.')
-    } finally {
-      setDeletingId(null)
-    }
-  }
 
   return (
     <div className="space-y-5 pb-6">
       <div>
         <h1 className="text-xl font-black text-slate-800">Recharge Management</h1>
-        <p className="text-sm text-slate-500 mt-0.5">Business registration fee pricing (global + per-category overrides) — plus a live log of every recharge/purchase transaction.</p>
+        <p className="text-sm text-slate-500 mt-0.5">Business registration fee pricing (global + per-category overrides).</p>
       </div>
 
       {pricingLoading ? (
@@ -373,62 +255,6 @@ export default function RechargeManagementPage() {
             : <p className="text-xs text-slate-400">Per-business fee overrides need full access on this page — ask a Finance Admin.</p>}
         </>
       )}
-
-      <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-100">
-          <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">Recent Transactions</p>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={() => setTypeFilter('')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${typeFilter==='' ? 'bg-brand text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>All</button>
-            {Object.keys(TYPE_LABELS).map(t => (
-              <button key={t} onClick={() => setTypeFilter(t)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${typeFilter===t ? 'bg-brand text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{TYPE_LABELS[t]}</button>
-            ))}
-          </div>
-        </div>
-
-        {txError && <p className="text-sm text-danger font-semibold px-5 py-3">{txError}</p>}
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50/70 border-b border-slate-100">
-              <tr>
-                {['Business', 'Type', 'Source', 'Coins', 'Amount Paid', 'Order ID', 'Date', 'Actions'].map(h => (
-                  <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-slate-400 uppercase tracking-wide">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {txLoading ? (
-                <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-400 text-sm">Loading...</td></tr>
-              ) : transactions.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-400 text-sm">No transactions found</td></tr>
-              ) : transactions.map(t => (
-                <tr key={t._id} className="hover:bg-slate-50 transition-colors">
-                  <td className="px-4 py-3 text-xs font-bold text-slate-800">{t.business?.username ?? '—'}</td>
-                  <td className="px-4 py-3">
-                    <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${TYPE_CLS[t.type] || 'bg-slate-100 text-slate-500'}`}>{TYPE_LABELS[t.type] ?? t.type}</span>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{sourceLabel(t) ?? '—'}</td>
-                  <td className="px-4 py-3 text-xs text-slate-600">{t.coins}</td>
-                  <td className="px-4 py-3 text-xs text-slate-600">{t.amountPaid ? `₹${t.amountPaid}` : '—'}</td>
-                  <td className="px-4 py-3 text-[11px] text-slate-400 font-mono truncate max-w-40">{t.razorpayOrderId ?? '—'}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{new Date(t.createdAt).toLocaleString()}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1">
-                      <button onClick={() => setViewingTx(t)} disabled={deletingId === t._id} className="w-7 h-7 flex items-center justify-center rounded-lg bg-brand/8 text-brand hover:bg-brand/15 disabled:opacity-50" title="View details"><IconEye /></button>
-                      <button onClick={() => handleDelete(t._id)} disabled={deletingId === t._id} className="w-7 h-7 flex items-center justify-center rounded-lg bg-danger/8 text-danger hover:bg-danger/15 disabled:opacity-50" title="Delete"><IconTrash /></button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          Showing {transactions.length} transaction{transactions.length === 1 ? '' : 's'}
-        </div>
-      </div>
-
-      {viewingTx && <TransactionDetailModal transaction={viewingTx} onClose={() => setViewingTx(null)} />}
     </div>
   )
 }

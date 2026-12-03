@@ -17,6 +17,9 @@ const STATUS_STYLES = {
 }
 const STATUSES = ['QUEUED', 'PROCESSING', 'TRANSFERRED', 'FAILED']
 
+// An automatic payout Cashfree is holding because the Payouts account does not have enough money.
+const isWaitingForBalance = (v) => v.mode === 'AUTO' && (v.status === 'QUEUED' || v.status === 'PROCESSING') && /LOW_BALANCE|INSUFFICIENT_BALANCE/i.test(v.cashfreeStatusCode || '')
+
 const IconClose = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
 const IconReceipt = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z" /><path d="M8 7h8M8 11h8M8 15h5" /></svg>
 
@@ -75,6 +78,39 @@ function openReceipt(item) {
   w.document.close()
 }
 
+/* ── Low balance popup: payouts are stuck until money is added to the Cashfree Payouts account ── */
+function LowBalanceModal({ items, onClose }) {
+  const total = items.reduce((sum, v) => sum + (v.amount || 0), 0)
+  return (
+    <div className="fixed inset-0 bg-black/40 z-[70] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div role="alertdialog" aria-labelledby="low-balance-title" className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
+        <div className="w-12 h-12 rounded-full bg-warning/10 text-warning flex items-center justify-center mx-auto text-xl font-black">!</div>
+        <div className="text-center">
+          <h3 id="low-balance-title" className="font-black text-slate-800 text-base">Cashfree balance is low</h3>
+          <p className="text-sm text-slate-500 mt-1">
+            {items.length} payout{items.length === 1 ? ' is' : 's are'} waiting, {fmtMoney(total)} in all. The vendor has not been paid yet.
+          </p>
+        </div>
+        <ul className="bg-slate-50 rounded-xl p-3 space-y-1">
+          {items.map(v => (
+            <li key={v._id} className="flex justify-between gap-3 text-sm">
+              <span className="text-slate-600 truncate">{v.vendor?.name}</span>
+              <span className="font-bold text-slate-800 whitespace-nowrap">{fmtMoney(v.amount)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 leading-relaxed">
+          Open Cashfree → Payouts → Fund Sources and add at least this amount plus the transfer charges. Then press “Check status” here. Do not pay these bookings by hand, or the vendor can be paid twice.
+        </p>
+        <div className="flex gap-3">
+          <button onClick={onClose} className="flex-1 bg-slate-100 text-slate-600 rounded-xl px-4 py-2.5 text-sm font-bold hover:bg-slate-200">Close</button>
+          <a href="https://merchant.cashfree.com/payouts" target="_blank" rel="noreferrer" className="flex-1 text-center bg-brand text-white rounded-xl px-4 py-2.5 text-sm font-bold hover:bg-brand/90">Add balance in Cashfree</a>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── Detail modal ── */
 function PayoutDetailModal({ item, onClose }) {
   const g = item.gst || {}
@@ -117,6 +153,15 @@ function PayoutDetailModal({ item, onClose }) {
               </div>
             ))}
           </div>
+
+          {item.proofImage && (
+            <div>
+              <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1.5">Payment Screenshot</p>
+              <a href={item.proofImage} target="_blank" rel="noreferrer" title="Open full size">
+                <img src={item.proofImage} alt="Payment screenshot" className="max-h-56 rounded-xl border border-slate-200" />
+              </a>
+            </div>
+          )}
 
           <div>
             <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1.5">Booking References</p>
@@ -326,6 +371,7 @@ export default function PayoutsPage() {
   const [viewingVendor, setViewingVendor] = useState(null)
   const [checkingId, setCheckingId] = useState(null)
   const [checkError, setCheckError] = useState('')
+  const [closedBalanceKey, setClosedBalanceKey] = useState('') // which waiting payouts the popup was already closed for
 
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState({ status: '', city: '', category: '', from: '', to: '' })
@@ -362,6 +408,7 @@ export default function PayoutsPage() {
     setCheckError('')
     try {
       await refreshSettlementPayout(id)
+      setClosedBalanceKey('') // still short of money after checking: say so again
       load()
     } catch (err) {
       setCheckError(err instanceof ApiError ? err.message : 'Could not check the payout status.')
@@ -369,6 +416,9 @@ export default function PayoutsPage() {
       setCheckingId(null)
     }
   }
+
+  const waitingForBalance = items.filter(isWaitingForBalance)
+  const balanceKey = waitingForBalance.map(v => v._id).join(',')
 
   const anyFilter = filters.status || filters.city || filters.category || filters.from || filters.to
 
@@ -469,6 +519,7 @@ export default function PayoutsPage() {
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${STATUS_STYLES[v.status] || 'bg-slate-100 text-slate-500'}`}>{v.status}</span>
                       {v.mode === 'AUTO' && <span className="ml-1.5 text-[10px] font-bold text-brand bg-brand/10 rounded-md px-1.5 py-0.5">Auto</span>}
+                      {isWaitingForBalance(v) && <p className="text-[10px] font-bold text-danger mt-1">Low Cashfree balance</p>}
                       {v.status === 'FAILED' && v.failureReason && <p className="text-[10px] text-danger mt-1 max-w-[180px]">{v.failureReason}</p>}
                       {v.mode === 'AUTO' && (v.status === 'QUEUED' || v.status === 'PROCESSING') && (
                         <button onClick={() => handleCheckStatus(v._id)} disabled={checkingId === v._id} className="block text-[11px] font-bold text-brand hover:underline mt-1 disabled:opacity-50">
@@ -498,6 +549,9 @@ export default function PayoutsPage() {
         </div>
       )}
 
+      {balanceKey && balanceKey !== closedBalanceKey && !loading && (
+        <LowBalanceModal items={waitingForBalance} onClose={() => setClosedBalanceKey(balanceKey)} />
+      )}
       {viewItem && <PayoutDetailModal item={viewItem} onClose={() => setViewItem(null)} />}
       {viewingVendor && (
         <VendorPayoutsModal

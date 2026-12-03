@@ -106,6 +106,12 @@ export const getVendorSettlementHistory = (businessId, params) =>
   api.get(`/finance/vendor-settlements/${businessId}/history`, params);
 export const markVendorPaymentDone = (businessId, payload) =>
   api.post(`/finance/vendor-settlements/${businessId}/mark-paid`, payload);
+// Automatic payout through Cashfree Payouts: { enabled, mode: 'TEST' | 'LIVE' }, send, and ask where a payout stands.
+export const getPayoutConfig = () => api.get("/finance/payout-config");
+export const payVendorViaCashfree = (businessId, payload) =>
+  api.post(`/finance/vendor-settlements/${businessId}/pay-cashfree`, payload);
+export const refreshSettlementPayout = (settlementId) =>
+  api.post(`/finance/settlements/${settlementId}/refresh`, {});
 
 // Vendor Ledger — read-only per-vendor money view (earned / paid / pending / on hold).
 export const getVendorLedgerList = (params) =>

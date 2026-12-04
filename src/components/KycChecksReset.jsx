@@ -55,7 +55,7 @@ export default function KycChecksReset({ biz, reset }) {
             type="button"
             onClick={() => setConfirming(true)}
             disabled={!anyUsed}
-            title={anyUsed ? 'Each new check costs money (bank checks send ₹1)' : 'No checks used yet'}
+            title={anyUsed ? 'Each new check costs money' : 'No checks used yet'}
             className="bg-info/8 text-info text-xs font-bold px-3 py-1.5 rounded-lg hover:bg-info/15 disabled:opacity-40"
           >
             Reset checks

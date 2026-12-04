@@ -7,6 +7,7 @@ import { useBusinessStatusSocket } from '../../hooks/useBusinessStatusSocket'
 import GstCheckStatus from '../../components/GstCheckStatus'
 import PanCheckBlock from '../../components/PanCheckBlock'
 import KycChecksReset from '../../components/KycChecksReset'
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const STATUSES_LIST = ['PENDING', 'VERIFIED', 'REJECTED']
 const STATUS_LABEL = { PENDING: 'Pending', VERIFIED: 'Approved', REJECTED: 'Rejected' }
@@ -458,10 +459,10 @@ export default function VendorApprovalsPage() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>Showing {businesses.length} of {pagination.total} vendors</span>
+          <span>Showing {shownRange(pagination, 10, businesses.length)} of {pagination.total} vendors</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-            <span className="font-semibold text-slate-500">Page {pagination.page}</span>
+            <span className="font-semibold text-slate-500">Page {pagination.page} of {totalPagesOf(pagination, 10)}</span>
             <button onClick={() => setPage(p => p + 1)} disabled={!pagination.hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
           </div>
         </div>

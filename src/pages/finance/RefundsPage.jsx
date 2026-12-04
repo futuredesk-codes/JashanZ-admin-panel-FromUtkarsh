@@ -7,6 +7,7 @@ import {
 } from "../../api/finance";
 import { ApiError } from "../../api/client";
 import { usePermissions } from "../../context/PermissionsContext";
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const fmtMoney = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
 const fmtDate = (d) =>
@@ -425,7 +426,7 @@ function RefundablePanel({ onRefunded }) {
       </div>
       <div className="flex items-center justify-between text-xs text-slate-400">
         <span>
-          Showing {items.length} of {pagination.total}
+          Showing {shownRange(pagination, 20, items.length)} of {pagination.total}
         </span>
         <div className="flex items-center gap-2">
           <button
@@ -436,7 +437,7 @@ function RefundablePanel({ onRefunded }) {
             Prev
           </button>
           <span className="font-semibold text-slate-500">
-            Page {pagination.page}
+            Page {pagination.page} of {totalPagesOf(pagination, 20)}
           </span>
           <button
             onClick={() => setPage((p) => p + 1)}
@@ -768,7 +769,7 @@ export default function RefundsPage() {
             </div>
             <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
               <span>
-                Showing {items.length} of {pagination.total} refunds
+                Showing {shownRange(pagination, 20, items.length)} of {pagination.total} refunds
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -779,7 +780,7 @@ export default function RefundsPage() {
                   Prev
                 </button>
                 <span className="font-semibold text-slate-500">
-                  Page {pagination.page}
+                  Page {pagination.page} of {totalPagesOf(pagination, 20)}
                 </span>
                 <button
                   onClick={() => setPage((p) => p + 1)}

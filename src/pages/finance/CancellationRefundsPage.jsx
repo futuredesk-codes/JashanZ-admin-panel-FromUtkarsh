@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { getCancellationRefunds, initiateCancellationRefund, getCancellationRefundHistory, checkRefundStatus } from '../../api/finance'
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const STATUS_STYLES = {
   PROCESSED: 'bg-success/10 text-success',
@@ -484,10 +485,10 @@ function HistoryPanel() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>Showing {items.length} of {pagination.total} refunds</span>
+          <span>Showing {shownRange(pagination, 20, items.length)} of {pagination.total} refunds</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-            <span className="font-semibold text-slate-500">Page {pagination.page}</span>
+            <span className="font-semibold text-slate-500">Page {pagination.page} of {totalPagesOf(pagination, 20)}</span>
             <button onClick={() => setPage(p => p + 1)} disabled={!pagination.hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
           </div>
         </div>
@@ -645,10 +646,10 @@ export default function CancellationRefundsPage() {
           </table>
         </div>
         <div className="flex items-center justify-between text-xs text-slate-400">
-          <span>Showing {items.length} of {pagination.total}</span>
+          <span>Showing {shownRange(pagination, 20, items.length)} of {pagination.total}</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-            <span className="font-semibold text-slate-500">Page {pagination.page}</span>
+            <span className="font-semibold text-slate-500">Page {pagination.page} of {totalPagesOf(pagination, 20)}</span>
             <button onClick={() => setPage(p => p + 1)} disabled={!pagination.hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
           </div>
         </div>

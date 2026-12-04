@@ -3,6 +3,7 @@ import { getUsers, suspendUser, reactivateUser, deleteUser, getUserBookings } fr
 import { getPlatformAnalytics } from '../../api/analytics'
 import { ApiError } from '../../api/client'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const STATUS_STYLES = {
   Active:    'bg-success/10 text-success',
@@ -227,12 +228,6 @@ export default function CustomersPage() {
   const active = stats?.activeUsers ?? 0
   const suspended = stats?.suspendedUsers ?? 0
 
-  // Which rows of the whole list are on screen, e.g. page 5 of 10-per-page = 41-50.
-  const perPage = pagination.limit || 10
-  const firstShown = customers.length ? (pagination.page - 1) * perPage + 1 : 0
-  const lastShown = customers.length ? firstShown + customers.length - 1 : 0
-  const pageCount = Math.max(1, Math.ceil(pagination.total / perPage))
-
   return (
     <div className="space-y-5 pb-6">
       <div>
@@ -332,10 +327,10 @@ export default function CustomersPage() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>Showing {firstShown}–{lastShown} of {pagination.total} customers</span>
+          <span>Showing {shownRange(pagination, 10, customers.length)} of {pagination.total} customers</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-            <span className="font-semibold text-slate-500">Page {pagination.page} of {pageCount}</span>
+            <span className="font-semibold text-slate-500">Page {pagination.page} of {totalPagesOf(pagination, 10)}</span>
             <button onClick={() => setPage(p => p + 1)} disabled={!pagination.hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
           </div>
         </div>

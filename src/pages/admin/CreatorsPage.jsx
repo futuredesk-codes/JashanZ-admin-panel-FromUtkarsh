@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { getCreators, verifyCreator, deleteCreator, updateCreatorSocialStats } from '../../api/creators'
 import { ApiError } from '../../api/client'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const STATUSES_LIST = ['PENDING', 'VERIFIED', 'REJECTED']
 const STATUS_LABEL = { PENDING: 'Pending', VERIFIED: 'Approved', REJECTED: 'Rejected' }
@@ -13,6 +14,14 @@ const STATUS_STYLES = {
 const DELETED_STYLE = 'bg-slate-100 text-slate-500'
 
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'
+// Full years since the date of birth, or null for a date that makes no sense (e.g. in the future).
+const ageOf = (dob) => {
+  const born = new Date(dob)
+  const now = new Date()
+  let age = now.getFullYear() - born.getFullYear()
+  if (now.getMonth() < born.getMonth() || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate())) age -= 1
+  return age >= 0 ? age : null
+}
 const fmtCount = n => (n || 0).toLocaleString('en-IN')
 
 /* ── Icons ── */
@@ -59,7 +68,7 @@ function CreatorDetailModal({ creator, onClose, onVerify, actionError, onStatsSa
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={e => e.target===e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
             {creator.profileImg
@@ -76,7 +85,7 @@ function CreatorDetailModal({ creator, onClose, onVerify, actionError, onStatsSa
           </div>
         </div>
 
-        <div className="p-6">
+        <div className="p-6 overflow-y-auto min-h-0">
           {(creator.instagramUrl || creator.youtubeUrl) && (
             <div className="flex flex-wrap gap-2 mb-4">
               {creator.instagramUrl && (
@@ -88,15 +97,29 @@ function CreatorDetailModal({ creator, onClose, onVerify, actionError, onStatsSa
             </div>
           )}
 
+          {/* Everything the creator entered at registration. The password is stored only as a hash and is never shown. */}
+          <h4 className="text-xs font-black text-slate-500 uppercase tracking-wide mb-2">Registration Details</h4>
+          <div className="grid grid-cols-2 gap-4 mb-4">
+            {[
+              ['Username', creator.username],
+              ['Mobile Number', creator.phoneNumber && `${creator.countryCode || ''} ${creator.phoneNumber}`],
+              ['Mobile Verified (OTP)', creator.phoneVerified ? 'Yes' : 'No'],
+              ['Date of Birth', creator.dob && `${fmtDate(creator.dob)}${ageOf(creator.dob) === null ? '' : ` (${ageOf(creator.dob)} yrs)`}`],
+              ['Said "Above 18"', creator.isAbove18 === undefined ? null : creator.isAbove18 ? 'Yes' : 'No'],
+              ['Agreed to Policies', creator.agreedToPolicies ? `Yes${creator.agreedToPoliciesAt ? `, ${fmtDate(creator.agreedToPoliciesAt)}` : ''}` : 'No'],
+              ['Facebook Username', creator.facebookUsername],
+              ['Instagram Username', creator.instagramUsername],
+              ['YouTube Username', creator.youtubeUsername],
+              ['Registered On', fmtDate(creator.createdAt)],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-slate-50 rounded-xl p-3 min-w-0">
+                <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">{label}</p>
+                <p className="text-sm font-bold text-slate-800 break-words">{value || '—'}</p>
+              </div>
+            ))}
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
-            <div className="bg-slate-50 rounded-xl p-3">
-              <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">Phone Number</p>
-              <p className="text-sm font-bold text-slate-800">{creator.phoneNumber ? `${creator.countryCode || ''} ${creator.phoneNumber}` : '—'}</p>
-            </div>
-            <div className="bg-slate-50 rounded-xl p-3">
-              <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">Date of Birth</p>
-              <p className="text-sm font-bold text-slate-800">{fmtDate(creator.dob)}</p>
-            </div>
             {/* A creator can have Instagram/YouTube set from either place —
                 instagramUsername/youtubeUsername (picked at registration) or
                 instagramUrl/youtubeUrl (added later from Settings) — so show
@@ -125,16 +148,6 @@ function CreatorDetailModal({ creator, onClose, onVerify, actionError, onStatsSa
                 />
               </div>
             )}
-            {creator.facebookUsername && !creator.instagramUsername && !creator.instagramUrl && !creator.youtubeUsername && !creator.youtubeUrl && (
-              <div className="col-span-2 bg-slate-50 rounded-xl p-3">
-                <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">Facebook ({creator.facebookUsername})</p>
-                <p className="text-xs text-slate-500">No follower-count field for Facebook yet — only Instagram/YouTube feed the promotion pricing formula.</p>
-              </div>
-            )}
-            <div className="bg-slate-50 rounded-xl p-3">
-              <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">Registered On</p>
-              <p className="text-sm font-bold text-slate-800">{fmtDate(creator.createdAt)}</p>
-            </div>
             <div className="bg-slate-50 rounded-xl p-3">
               <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">BOOM Videos</p>
               <p className="text-sm font-bold text-slate-800">{creator.boomsCount ?? 0}</p>
@@ -370,10 +383,10 @@ export default function CreatorsPage() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>Showing {creators.length} of {pagination.total} creators</span>
+          <span>Showing {shownRange(pagination, 10, creators.length)} of {pagination.total} creators</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-            <span className="font-semibold text-slate-500">Page {pagination.page}</span>
+            <span className="font-semibold text-slate-500">Page {pagination.page} of {totalPagesOf(pagination, 10)}</span>
             <button onClick={() => setPage(p => p + 1)} disabled={!pagination.hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
           </div>
         </div>

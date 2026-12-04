@@ -7,6 +7,7 @@ import {
 } from '../../api/finance'
 import { getBusinesses } from '../../api/business'
 import { ApiError } from '../../api/client'
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const TABS = ['Dashboard', 'Vendor Payments', 'Commissions', 'Settlements', 'Wallet Transactions', 'Lead Recharges']
 
@@ -25,10 +26,10 @@ const IconTrash = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="no
 function PageFooter({ label, count, total, page, hasNextPage, onPrev, onNext }) {
   return (
     <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-      <span>Showing {count} of {total} {label}</span>
+      <span>Showing {shownRange({ page, total }, 20, count)} of {total} {label}</span>
       <div className="flex items-center gap-2">
         <button onClick={onPrev} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-        <span className="font-semibold text-slate-500">Page {page}</span>
+        <span className="font-semibold text-slate-500">Page {page} of {totalPagesOf({ total }, 20)}</span>
         <button onClick={onNext} disabled={!hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
       </div>
     </div>

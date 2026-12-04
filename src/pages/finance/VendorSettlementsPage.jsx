@@ -4,7 +4,8 @@ import {
   getVendorSettlementSummary, getVendorPendingCommissions, getVendorSettlementHistory, markVendorPaymentDone,
   getPayoutConfig, payVendorViaCashfree,
 } from '../../api/finance'
-import { ApiError } from '../../api/client'
+import { getPresignedUrl } from '../../api/upload'
+import { ApiError, uploadToPresignedUrl } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
 
 const fmtMoney = n => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
@@ -397,6 +398,7 @@ function CashfreePayModal({ row, selectedCommissions, mode, onClose, onDone }) {
             <p className="text-sm text-slate-500 mt-1">
               {done && `${fmtMoney(result.amount)} sent to ${row.business.username}.`}
               {failed && `${fmtMoney(result.amount)} could not be sent: ${result.failureReason || 'the bank refused it'}. The bookings are back in Pending, nothing was paid.`}
+              {!done && !failed && /LOW_BALANCE|INSUFFICIENT_BALANCE/i.test(result.cashfreeStatusCode || '') && `Cashfree balance is low: add money in Cashfree → Payouts → Fund Sources. `}
               {!done && !failed && `${fmtMoney(result.amount)} is on its way to ${row.business.username}. The bank confirms in a few minutes; the status updates by itself (see Vendor Settlement Tracking). Do not pay these bookings again.`}
             </p>
             {result.reference && <p className="text-xs text-slate-400 mt-2">Bank reference (UTR): <span className="font-bold text-slate-600">{result.reference}</span></p>}
@@ -452,6 +454,9 @@ function CashfreePayModal({ row, selectedCommissions, mode, onClose, onDone }) {
 /* ── Mark Payment as Done modal — either a free-typed amount (oldest-pending
    auto-bundle, up to that amount) or, when selectedCommissions is passed
    from the detail modal's checkboxes, those exact bookings only. ── */
+const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const PROOF_MAX_BYTES = 5 * 1024 * 1024
+
 function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
   const isSelectionMode = Boolean(selectedCommissions?.length)
   const selectedTotal = isSelectionMode ? selectedCommissions.reduce((sum, c) => sum + (c.vendorRevenue || 0), 0) : 0
@@ -461,9 +466,33 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
   const [paymentMethod, setPaymentMethod] = useState('BANK_TRANSFER')
   const [note, setNote] = useState('')
   const [razorpayPayoutId, setRazorpayPayoutId] = useState('')
+  // the payment screenshot: the chosen file, its on-screen preview, and where it was uploaded (kept so a retry does not upload again)
+  const [proofFile, setProofFile] = useState(null)
+  const [proofPreview, setProofPreview] = useState('')
+  const [proofUrl, setProofUrl] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
+
+  useEffect(() => () => { if (proofPreview) URL.revokeObjectURL(proofPreview) }, [proofPreview])
+
+  const handlePickProof = (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!PROOF_TYPES.includes(file.type)) { setError('The screenshot must be a JPG, PNG or WEBP image.'); return }
+    if (file.size > PROOF_MAX_BYTES) { setError('The screenshot must be 5 MB or smaller.'); return }
+    setError('')
+    setProofFile(file)
+    setProofPreview(URL.createObjectURL(file))
+    setProofUrl('')
+  }
+
+  const removeProof = () => {
+    setProofFile(null)
+    setProofPreview('')
+    setProofUrl('')
+  }
 
   const handleSubmit = async () => {
     let payload
@@ -476,15 +505,24 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
       payload = { amount: amt }
     }
     if (razorpayPayoutId.trim().length < 4) { setError('Enter the bank’s payout reference (UTR / transaction ID). It is the proof that the money was sent.'); return }
+    if (!proofFile) { setError('Upload the payment screenshot. It is required.'); return }
     setSubmitting(true)
     setError('')
     try {
+      let proofImage = proofUrl
+      if (!proofImage) {
+        const { presignedUrl, fileUrl } = await getPresignedUrl(proofFile.name, proofFile.type, 'payout-proofs')
+        await uploadToPresignedUrl(presignedUrl, proofFile)
+        proofImage = fileUrl
+        setProofUrl(fileUrl)
+      }
       const data = await markVendorPaymentDone(row.businessId, {
         ...payload,
         paidAt: paidAt || undefined,
         paymentMethod,
         note: note.trim() || undefined,
         razorpayPayoutId: razorpayPayoutId.trim() || undefined,
+        proofImage,
       })
       setResult(data)
     } catch (err) {
@@ -535,7 +573,7 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
           )}
 
           <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2.5 text-xs font-semibold leading-relaxed">
-            Send the money from your bank first. Only then mark it done here, with the bank’s reference (UTR) as proof. Jashanz does not send the money itself.
+            Send the money from your bank first. Only then mark it done here, with the bank’s reference (UTR) and the payment screenshot as proof. Jashanz does not send the money itself.
           </div>
 
           {error && <div className="bg-danger/8 text-danger rounded-xl px-3 py-2.5 text-xs font-semibold">{error}</div>}
@@ -566,13 +604,31 @@ function MarkPaidModal({ row, selectedCommissions, onClose, onDone }) {
             <input type="text" required placeholder="UTR / UPI or transaction ID (cash: receipt number)" className={inputCls} value={razorpayPayoutId} onChange={e => setRazorpayPayoutId(e.target.value)} />
           </div>
           <div>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide mb-1">Payment Screenshot <span className="text-danger">*</span></p>
+            {proofPreview ? (
+              <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-2">
+                <a href={proofPreview} target="_blank" rel="noreferrer" title="Open full size">
+                  <img src={proofPreview} alt="Payment screenshot" className="w-16 h-16 rounded-lg object-cover border border-slate-200" />
+                </a>
+                <p className="flex-1 min-w-0 text-xs font-semibold text-slate-600 truncate">{proofFile?.name}</p>
+                <button type="button" onClick={removeProof} disabled={submitting} className="text-xs font-bold text-danger hover:underline disabled:opacity-50">Remove</button>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center gap-1 w-full bg-slate-50 border border-dashed border-slate-300 rounded-xl px-3 py-5 cursor-pointer hover:bg-slate-100">
+                <span className="text-sm font-bold text-brand">Upload screenshot</span>
+                <span className="text-[11px] text-slate-400">JPG, PNG or WEBP, up to 5 MB (cash: photo of the receipt)</span>
+                <input type="file" accept={PROOF_TYPES.join(',')} className="sr-only" onChange={handlePickProof} />
+              </label>
+            )}
+          </div>
+          <div>
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block mb-1">Note (optional)</label>
             <textarea rows={3} className={`${inputCls} resize-none`} value={note} onChange={e => setNote(e.target.value)} />
           </div>
         </div>
         <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/50">
           <button onClick={onClose} className="bg-slate-100 text-slate-600 rounded-xl px-4 py-2 text-sm font-bold hover:bg-slate-200">Cancel</button>
-          <button onClick={handleSubmit} disabled={submitting || razorpayPayoutId.trim().length < 4} className="bg-success text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-success/90 disabled:opacity-50">
+          <button onClick={handleSubmit} disabled={submitting || razorpayPayoutId.trim().length < 4 || !proofFile} className="bg-success text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-success/90 disabled:opacity-50">
             {submitting ? 'Recording…' : 'Confirm Payment'}
           </button>
         </div>
@@ -619,7 +675,7 @@ function HistoryModal({ row, onClose }) {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left">
-                    {['Amount', 'Bookings', 'Method', 'Reference', 'Status', 'Paid On', 'Note'].map(h => (
+                    {['Amount', 'Bookings', 'Method', 'Reference', 'Proof', 'Status', 'Paid On', 'Note'].map(h => (
                       <th key={h} className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide pb-2 whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -631,6 +687,9 @@ function HistoryModal({ row, onClose }) {
                       <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap">{s.bookingCount}</td>
                       <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap">{PAYMENT_METHOD_LABEL[s.paymentMethod] || '—'}</td>
                       <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap font-mono text-xs">{s.razorpayPayoutId || '—'}</td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                        {s.proofImage ? <a href={s.proofImage} target="_blank" rel="noreferrer" className="text-xs font-bold text-brand hover:underline">View</a> : <span className="text-slate-400">—</span>}
+                      </td>
                       <td className="py-2.5 pr-3 whitespace-nowrap"><span className={`px-2.5 py-1 rounded-full text-xs font-bold ${SETTLEMENT_STATUS_STYLES[s.status] || 'bg-slate-100 text-slate-500'}`}>{s.status}</span></td>
                       <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap">{fmtDate(s.processedAt || s.scheduledAt)}</td>
                       <td className="py-2.5 text-slate-500 max-w-[200px] truncate" title={s.note || ''}>{s.note || '—'}</td>

@@ -59,7 +59,7 @@ function SupportLayoutInner() {
             </div>
           </div>
         </div>
-        <nav className="flex-1 px-3.5 py-[18px] overflow-y-auto">
+        <nav className="flex-1 px-3.5 py-[18px] overflow-y-auto no-scrollbar">
           {visibleNav.map(({ id, label, path, icon: Icon }) => {
             const isActive = activeId === id
             return (

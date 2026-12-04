@@ -68,7 +68,7 @@ function FinanceLayoutInner() {
             </div>
           </div>
         </div>
-        <nav className="flex-1 px-3.5 py-3 overflow-y-auto">
+        <nav className="flex-1 px-3.5 py-3 overflow-y-auto no-scrollbar">
           {visibleNav.map(({ id, label, path, icon: Icon }) => {
             const isActive = activeId === id
             return (

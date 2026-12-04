@@ -49,7 +49,7 @@ export default function AdManagerLayout() {
             </div>
           </div>
         </div>
-        <nav className="flex-1 px-3 py-4 overflow-y-auto space-y-0.5">
+        <nav className="flex-1 px-3 py-4 overflow-y-auto no-scrollbar space-y-0.5">
           {NAV.map(({ id, label, path, icon: Icon }) => {
             const isActive = activeId === id
             return (

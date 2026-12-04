@@ -37,3 +37,18 @@ body {
   display: none;                  /* Chrome / Safari / new Edge */
 }
 
+
+/* Tailwind v4 leaves buttons with the arrow cursor, so everything that can be clicked gets the hand here. It is
+   in the base layer so that classes such as cursor-grab or disabled:cursor-not-allowed still win. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select:not(:disabled),
+  label[for],
+  label:has(input[type="checkbox"], input[type="radio"], input[type="file"]),
+  input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]):not(:disabled),
+  input[type="file"]::file-selector-button {
+    cursor: pointer;
+  }
+}

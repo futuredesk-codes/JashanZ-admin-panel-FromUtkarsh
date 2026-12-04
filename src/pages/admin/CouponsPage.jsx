@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { listCoupons, createCoupon, updateCoupon, toggleCoupon, listCouponRedemptions } from '../../api/coupons'
 import { getPublicCategories } from '../../api/categories'
 import { ApiError } from '../../api/client'
+import { shownRange } from '../../utils/pageRange'
 
 const PAGE_SIZE = 10
 const inr = (n) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`)
@@ -366,7 +367,7 @@ function RedemptionsModal({ coupon, onClose }) {
           </table>
         </div>
         <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>{total} total</span>
+          <span>Showing {shownRange({ page, total }, PAGE_SIZE)} of {total}</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 hover:bg-slate-50">Prev</button>
             <span className="font-semibold text-slate-500">Page {page} of {pageCount}</span>
@@ -530,7 +531,7 @@ export default function CouponsPage() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>{total} coupon{total === 1 ? '' : 's'}</span>
+          <span>Showing {shownRange({ page, total }, PAGE_SIZE)} of {total} coupon{total === 1 ? '' : 's'}</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
             <span className="font-semibold text-slate-500">Page {page} of {pageCount}</span>

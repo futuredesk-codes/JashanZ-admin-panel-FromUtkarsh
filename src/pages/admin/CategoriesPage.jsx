@@ -3,6 +3,7 @@ import { getCategories, createCategory, updateCategory, toggleCategory, deleteCa
 import { getPresignedUrl } from '../../api/upload'
 import { ApiError, uploadToPresignedUrl } from '../../api/client'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { shownRange } from '../../utils/pageRange'
 
 const SERVICE_TYPES = ['SLOT_BASED', 'PACKAGE', 'TICKET', 'PER_HOUR', 'PER_DAY', 'FIXED_PRICE', 'APPOINTMENT']
 const SERVICE_TYPE_LABEL = {
@@ -451,7 +452,7 @@ export default function CategoriesPage() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>Showing {visible.length} of {filtered.length} categories</span>
+          <span>Showing {shownRange({ page: safePage, total: filtered.length }, PAGE_SIZE, visible.length)} of {filtered.length} categories</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
             <span className="font-semibold text-slate-500">Page {safePage} of {pageCount}</span>

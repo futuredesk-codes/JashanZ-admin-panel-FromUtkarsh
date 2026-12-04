@@ -5,6 +5,7 @@ import {
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const fmtDateTime = d => (d ? new Date(d).toLocaleString('en-IN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
 
@@ -267,10 +268,10 @@ function ContentTable({ type }) {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>Showing {items.length} of {pagination.total} {type === 'boom' ? 'booms' : 'posts'}</span>
+          <span>Showing {shownRange(pagination, 20, items.length)} of {pagination.total} {type === 'boom' ? 'booms' : 'posts'}</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-            <span className="font-semibold text-slate-500">Page {pagination.page}</span>
+            <span className="font-semibold text-slate-500">Page {pagination.page} of {totalPagesOf(pagination, 20)}</span>
             <button onClick={() => setPage(p => p + 1)} disabled={!pagination.hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
           </div>
         </div>

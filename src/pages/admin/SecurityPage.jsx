@@ -4,6 +4,7 @@ import {
   exportAdminActivity, exportSecurityEvents, exportErrorLogs,
 } from '../../api/security'
 import { ApiError } from '../../api/client'
+import { shownRange } from '../../utils/pageRange'
 
 /*
  * Security page — three tabs, each backed by its own collection and endpoint.
@@ -105,7 +106,7 @@ function PaginationBar({ meta, onPage, noun }) {
   const totalPages = meta?.totalPages || 1
   return (
     <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-      <span>{meta?.total ?? 0} {noun}</span>
+      <span>Showing {shownRange(meta, PAGE_SIZE)} of {meta?.total ?? 0} {noun}</span>
       <div className="flex items-center gap-2">
         <button onClick={() => onPage(page - 1)} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
         <span className="font-semibold text-slate-500">Page {page} of {totalPages}</span>

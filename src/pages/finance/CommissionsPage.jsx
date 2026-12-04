@@ -7,6 +7,7 @@ import {
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
 import SearchableSelect from '../../components/SearchableSelect'
+import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
 const fmtMoney = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
 const fmtDate = d => (d ? new Date(d).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : '—')
@@ -562,10 +563,10 @@ export default function CommissionsPage() {
           </table>
         </div>
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-400">
-          <span>Showing {items.length} of {pagination.total} commissions</span>
+          <span>Showing {shownRange(pagination, 20, items.length)} of {pagination.total} commissions</span>
           <div className="flex items-center gap-2">
             <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Prev</button>
-            <span className="font-semibold text-slate-500">Page {pagination.page}</span>
+            <span className="font-semibold text-slate-500">Page {pagination.page} of {totalPagesOf(pagination, 20)}</span>
             <button onClick={() => setPage(p => p + 1)} disabled={!pagination.hasNextPage} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50">Next</button>
           </div>
         </div>

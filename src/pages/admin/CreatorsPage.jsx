@@ -339,7 +339,7 @@ export default function CreatorsPage() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50/70 border-b border-slate-100">
               <tr>
-                {['Creator','Instagram','YouTube','Status','Registered','Actions'].map(h => (
+                {['Username','Instagram','YouTube','Status','Registered','Actions'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-slate-400 uppercase tracking-wide">{h}</th>
                 ))}
               </tr>

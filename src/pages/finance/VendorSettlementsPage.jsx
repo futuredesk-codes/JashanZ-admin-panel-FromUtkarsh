@@ -119,7 +119,7 @@ function PayoutBreakdown({ c }) {
 }
 
 /* ── The working of one booking's payout, in a popup of its own ── */
-function PayoutBreakdownModal({ c, onClose }) {
+export function PayoutBreakdownModal({ c, onClose }) {
   const b = c.booking || {}
   return (
     <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>

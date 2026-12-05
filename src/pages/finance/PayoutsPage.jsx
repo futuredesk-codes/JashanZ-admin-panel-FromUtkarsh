@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { getFinancePayouts, getFinancePayoutsByVendor, refreshSettlementPayout } from '../../api/finance'
+import { getFinancePayouts, getFinancePayoutsByVendor, refreshSettlementPayout, getSettlementBookings } from '../../api/finance'
+import { PayoutBreakdownModal } from './VendorSettlementsPage'
 import { ApiError } from '../../api/client'
 import SearchableSelect from '../../components/SearchableSelect'
 import { shownRange, totalPagesOf } from '../../utils/pageRange'
@@ -22,6 +23,7 @@ const STATUSES = ['QUEUED', 'PROCESSING', 'TRANSFERRED', 'FAILED']
 const isWaitingForBalance = (v) => v.mode === 'AUTO' && (v.status === 'QUEUED' || v.status === 'PROCESSING') && /LOW_BALANCE|INSUFFICIENT_BALANCE/i.test(v.cashfreeStatusCode || '')
 
 const IconClose = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+const IconEye = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
 const IconReceipt = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z" /><path d="M8 7h8M8 11h8M8 15h5" /></svg>
 
 /* ── Auto-generated payment receipt (client-side print → "Save as PDF") ── */
@@ -112,6 +114,164 @@ function LowBalanceModal({ items, onClose }) {
   )
 }
 
+/* ── Everything about one booking of a payout: who, what, when, what was paid and what the vendor got ── */
+const dash = (v) => (v === undefined || v === null || v === '' ? '—' : v)
+const PLACE = { AT_BUSINESS: 'At the business', HOME_VISIT: 'Home visit' }
+
+const DetailLine = ({ k, v, strong }) => (
+  <div className="flex items-start justify-between gap-4 py-1.5 text-sm">
+    <span className="text-slate-500">{k}</span>
+    <span className={`text-right break-all ${strong ? 'font-black text-slate-900' : 'font-semibold text-slate-800'}`}>{v}</span>
+  </div>
+)
+const DetailBlock = ({ title, children }) => (
+  <div className="bg-slate-50 rounded-xl px-4 py-3">
+    <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1">{title}</p>
+    <div className="divide-y divide-slate-100">{children}</div>
+  </div>
+)
+
+function BookingDetailModal({ c, settlement, onClose }) {
+  const b = c.booking || {}
+  const who = b.user?.name || b.user?.username || (b.bookerBusiness?.username ? `${b.bookerBusiness.username} (vendor)` : '—')
+  const items = [
+    ...(b.appointmentItems || []).map(i => ({ name: i.name, note: i.durationMins ? `${i.durationMins} min` : '', price: i.customerPrice ?? i.price })),
+    ...(b.bookedItems || []).map(i => ({ name: i.name, note: [i.quantity > 1 || i.unit ? `${i.quantity} ${i.unit || ''}`.trim() : '', i.from && i.to ? `${i.from}–${i.to}` : ''].filter(Boolean).join(' · '), price: (i.customerPrice ?? i.price) * (i.quantity || 1) })),
+    ...(b.selectedTickets || []).map(t => ({ name: t.ticketClassName, note: `× ${t.quantity}`, price: t.price * t.quantity })),
+    ...(b.selectedFacilities || []).map(f => ({ name: `${f.name} (add-on)`, note: '', price: f.charge })),
+  ]
+  const total = Number(b.totalAmount) || 0
+  const online = Number(b.amountPaid) || 0
+  const rest = Math.max(total - online, 0)
+  const events = [
+    ['Booked', b.createdAt],
+    ['Payment received', b.paidAt],
+    ['Accepted by the vendor', b.confirmedAt],
+    ['Visit verified' + (b.visitVerifiedBy ? ` (${b.visitVerifiedBy === 'OTP' ? 'OTP' : 'QR scan'})` : ''), b.qrVerifiedAt],
+    ['Service completed', b.completedAt],
+    ['Paid out to the vendor', c.settledAt || settlement?.settlementDate],
+  ]
+  return (
+    <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
+          <div>
+            <h3 className="font-black text-slate-800 text-base">Booking details</h3>
+            <p className="text-xs text-slate-400 font-mono">{b._id}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${BOOKING_STATUS_STYLES[b.status] || 'bg-slate-100 text-slate-500'}`}>{b.status || '—'}</span>
+            <button onClick={onClose} aria-label="Close" className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"><IconClose /></button>
+          </div>
+        </div>
+        <div className="overflow-y-auto p-6 space-y-3">
+          <DetailBlock title="Booking">
+            <DetailLine k="Customer" v={who} />
+            <DetailLine k="Service" v={dash(b.service?.name || b.package?.name)} />
+            <DetailLine k="Date" v={fmtDate(b.bookingDate)} />
+            <DetailLine k="Time" v={b.startTime ? `${b.startTime}${b.endTime ? ` – ${b.endTime}` : ''}${b.durationMins ? ` (${b.durationMins} min)` : ''}` : '—'} />
+            {b.visitMode && <DetailLine k="Place" v={PLACE[b.visitMode] || b.visitMode} />}
+            {b.notes && <DetailLine k="Customer note" v={b.notes} />}
+          </DetailBlock>
+          {items.length > 0 && (
+            <DetailBlock title="What was booked">
+              {items.map((i, n) => <DetailLine key={n} k={`${i.name}${i.note ? ` · ${i.note}` : ''}`} v={fmtMoney(i.price)} />)}
+            </DetailBlock>
+          )}
+          <DetailBlock title="Payment">
+            <DetailLine k="Customer total (incl. GST)" v={fmtMoney(total)} />
+            <DetailLine k="Paid online through Jashanz" v={fmtMoney(online)} />
+            <DetailLine k="Rest, paid to the vendor in person" v={rest > 0 ? `${fmtMoney(rest)}${b.remainingCollectedInCash ? ' (collected)' : ''}` : '—'} />
+            <DetailLine k="Payment status" v={dash(b.paymentStatus)} />
+            <DetailLine k="Order ID" v={dash(b.razorpayOrderId)} />
+          </DetailBlock>
+          <DetailBlock title="This payout">
+            <DetailLine k="Commission" v={`${fmtMoney(c.commissionAmount)} (${c.commissionRate}%)`} />
+            <DetailLine k="Vendor payout for this booking" v={fmtMoney(c.vendorRevenue)} strong />
+            <DetailLine k="Payout status" v={dash(settlement?.status)} />
+            <DetailLine k="Payout reference" v={dash(settlement?.payoutId)} />
+          </DetailBlock>
+          <DetailBlock title="What happened, and when">
+            {events.filter(([, at]) => at).map(([label, at]) => <DetailLine key={label} k={label} v={fmtDateTime(at)} />)}
+          </DetailBlock>
+        </div>
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 shrink-0">
+          <button onClick={onClose} className="bg-slate-100 text-slate-600 rounded-xl px-4 py-2 text-sm font-bold hover:bg-slate-200">Close</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ── The bookings this payout was for (the same rows Pending Vendor Settlements showed before it was paid) ── */
+const BOOKING_STATUS_STYLES = { CONFIRMED: 'bg-brand/10 text-brand', COMPLETED: 'bg-success/10 text-success', CANCELLED: 'bg-danger/10 text-danger', PENDING: 'bg-info/10 text-info' }
+
+function SettlementBookings({ settlementId, amount, settlement }) {
+  const [rows, setRows] = useState(null)
+  const [error, setError] = useState('')
+  const [open, setOpen] = useState(null) // the row whose working is shown
+  const [viewing, setViewing] = useState(null) // the row whose whole booking is shown
+
+  useEffect(() => {
+    let cancelled = false
+    getSettlementBookings(settlementId)
+      .then(data => { if (!cancelled) setRows(data.commissions || []) })
+      .catch(err => { if (!cancelled) setError(err instanceof ApiError ? err.message : 'Could not load the bookings of this payout.') })
+    return () => { cancelled = true }
+  }, [settlementId])
+
+  if (error) return <p className="text-sm text-danger">{error}</p>
+  if (!rows) return <p className="text-sm text-slate-400">Loading bookings…</p>
+  if (rows.length === 0) return <p className="text-sm text-slate-400">No bookings are recorded for this payout.</p>
+
+  const sum = rows.reduce((n, c) => n + (c.vendorRevenue || 0), 0)
+  return (
+    <div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-50">
+            <tr>
+              {['Customer', 'Service', 'Date', 'Status', 'Amount', 'Commission', 'Payout', ''].map(h => (
+                <th key={h} className="px-2 py-2 text-left text-[10px] font-semibold text-slate-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map(c => {
+              const b = c.booking || {}
+              const who = b.user?.name || b.user?.username || (b.bookerBusiness?.username ? `${b.bookerBusiness.username} (vendor)` : '—')
+              return (
+                <tr key={c._id}>
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <p className="font-bold text-slate-800">{who}</p>
+                    <p className="font-mono text-[10px] text-slate-400" title={b._id}>{b._id ? String(b._id).slice(-8).toUpperCase() : '—'}</p>
+                  </td>
+                  <td className="px-2 py-2 text-slate-600">{b.service?.name || b.package?.name || '—'}</td>
+                  <td className="px-2 py-2 text-slate-600">{fmtDate(b.bookingDate)}{b.startTime ? ` · ${b.startTime}` : ''}</td>
+                  <td className="px-2 py-2 whitespace-nowrap"><span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${BOOKING_STATUS_STYLES[b.status] || 'bg-slate-100 text-slate-500'}`}>{b.status || '—'}</span></td>
+                  <td className="px-2 py-2 text-slate-600 whitespace-nowrap">{fmtMoney(c.bookingAmount)}</td>
+                  <td className="px-2 py-2 text-slate-600 whitespace-nowrap">{fmtMoney(c.commissionAmount)} <span className="text-slate-400">({c.commissionRate}%)</span></td>
+                  <td className="px-2 py-2 font-bold text-slate-800 whitespace-nowrap">{fmtMoney(c.vendorRevenue)}</td>
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <button onClick={() => setOpen(c)} className="text-[11px] font-bold text-brand hover:underline">Breakdown</button>
+                    <button onClick={() => setViewing(c)} aria-label="View booking details" title="View booking details" className="ml-2 inline-flex align-middle w-7 h-7 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-brand/10 hover:text-brand"><IconEye /></button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[11px] text-slate-400 mt-2">
+        Vendor payout of these bookings: {fmtMoney(sum)}
+        {Math.abs(sum - (amount || 0)) > 0.01 && <span className="text-warning font-semibold"> · differs from the payout amount {fmtMoney(amount)}</span>}
+      </p>
+      {open && <PayoutBreakdownModal c={open} onClose={() => setOpen(null)} />}
+      {viewing && <BookingDetailModal c={viewing} settlement={settlement} onClose={() => setViewing(null)} />}
+    </div>
+  )
+}
+
 /* ── Detail modal ── */
 function PayoutDetailModal({ item, onClose }) {
   const g = item.gst || {}
@@ -133,7 +293,7 @@ function PayoutDetailModal({ item, onClose }) {
   ]
   return (
     <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <div>
             <h3 className="font-black text-slate-800 text-base">{item.vendor?.name}</h3>
@@ -165,12 +325,8 @@ function PayoutDetailModal({ item, onClose }) {
           )}
 
           <div>
-            <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1.5">Booking References</p>
-            <div className="flex flex-wrap gap-1.5">
-              {(item.bookingRefs || []).length
-                ? item.bookingRefs.map((r, i) => <span key={i} className="px-2 py-1 rounded-lg bg-slate-100 text-[11px] font-mono text-slate-600">{r}</span>)
-                : <span className="text-xs text-slate-400">—</span>}
-            </div>
+            <p className="text-[11px] text-slate-400 font-semibold uppercase tracking-wide mb-1.5">Bookings paid in this payout ({item.bookingCount})</p>
+            <SettlementBookings settlementId={item._id} amount={item.amount} settlement={item} />
           </div>
 
           <div className="bg-slate-50 rounded-xl p-4">

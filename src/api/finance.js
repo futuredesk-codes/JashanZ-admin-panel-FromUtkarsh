@@ -30,6 +30,9 @@ export const getFinancePayouts = (params) =>
   api.get("/finance/settlements", params);
 export const getFinancePayoutsByVendor = (params) =>
   api.get("/finance/settlements/by-vendor", params);
+// The bookings one payout (settlement) was for.
+export const getSettlementBookings = (settlementId) =>
+  api.get(`/finance/settlements/${settlementId}/bookings`);
 export const getFinanceCommissions = (params) =>
   api.get("/finance/commissions", params);
 export const getFinanceCommissionRates = () =>

@@ -70,16 +70,16 @@ function CreatorDetailModal({ creator, onClose, onVerify, actionError, onStatsSa
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={e => e.target===e.currentTarget && onClose()}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             {creator.profileImg
-              ? <img src={creator.profileImg} alt={creator.username} className="w-10 h-10 rounded-xl object-cover" />
-              : <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 font-black">{creator.username?.[0]?.toUpperCase()}</div>}
-            <div>
-              <h3 className="font-black text-slate-800 text-base">{creator.username}</h3>
+              ? <img src={creator.profileImg} alt={creator.username} className="w-10 h-10 rounded-xl object-cover shrink-0" />
+              : <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 font-black shrink-0">{creator.username?.[0]?.toUpperCase()}</div>}
+            <div className="min-w-0">
+              <h3 className="font-black text-slate-800 text-base truncate" title={creator.username}>{creator.username}</h3>
               <p className="text-xs text-slate-400">Creator</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0 ml-3">
             <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${creator.isActive === false ? DELETED_STYLE : STATUS_STYLES[creator.status]}`}>{creator.isActive === false ? 'Deleted' : STATUS_LABEL[creator.status]}</span>
             <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"><IconX /></button>
           </div>
@@ -356,7 +356,7 @@ export default function CreatorsPage() {
                       {c.profileImg
                         ? <img src={c.profileImg} alt={c.username} className="w-8 h-8 rounded-lg object-cover shrink-0" />
                         : <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-xs font-black shrink-0">{c.username?.[0]?.toUpperCase()}</div>}
-                      <p className="font-bold text-slate-800 text-xs leading-tight">{c.username}</p>
+                      <p className="font-bold text-slate-800 text-xs leading-tight truncate max-w-[200px]" title={c.username}>{c.username}</p>
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600 font-semibold">{fmtCount(c.instagramFollowers)}</td>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { getPromotionPayments, getPromotionPaymentDetails } from '../../api/finance'
+import { getPromotionPayments, getPromotionPaymentDetails, refundPromotionPayment } from '../../api/finance'
 import { ApiError } from '../../api/client'
 import { shownRange, totalPagesOf } from '../../utils/pageRange'
 
@@ -24,6 +24,8 @@ function DetailRow({ label, children }) {
 const PAYMENT_STATUS_STYLES = {
   PENDING: 'bg-warning/10 text-warning',
   PAID: 'bg-success/10 text-success',
+  REFUND_INITIATED: 'bg-info/10 text-info',
+  REFUNDED: 'bg-slate-100 text-slate-500',
 }
 const REQUEST_STATUS_STYLES = {
   PAYMENT_PENDING: 'bg-warning/10 text-warning',
@@ -32,8 +34,11 @@ const REQUEST_STATUS_STYLES = {
   DECLINED: 'bg-danger/10 text-danger',
 }
 
-function PromotionPaymentDetailModal({ requestId, onClose }) {
+function PromotionPaymentDetailModal({ requestId, onClose, onRefunded }) {
   const [request, setRequest] = useState(null)
+  const [extra, setExtra] = useState({ refund: null, earnings: null })
+  const [refunding, setRefunding] = useState(false)
+  const [refundError, setRefundError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -43,7 +48,7 @@ function PromotionPaymentDetailModal({ requestId, onClose }) {
     setLoading(true)
     setError('')
     getPromotionPaymentDetails(requestId)
-      .then(data => { if (!cancelled) setRequest(data.request) })
+      .then(data => { if (!cancelled) { setRequest(data.request); setExtra({ refund: data.refund || null, earnings: data.earnings || null }) } })
       .catch(err => { if (!cancelled) setError(err instanceof ApiError ? err.message : 'Could not load promotion payment details.') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -53,6 +58,24 @@ function PromotionPaymentDetailModal({ requestId, onClose }) {
     ? (request?.business?.username || '—')
     : (request?.user?.name || request?.user?.username || '—')
   const creatorName = request?.creator?.username || '—'
+
+  // a declined request whose money is still with us: the automatic refund failed, or it was declined before refunds were automatic
+  const canRefund = request?.status === 'DECLINED' && request?.paymentStatus === 'PAID' && request?.totalAmount > 0
+
+  const refund = async () => {
+    if (!window.confirm(`Refund ${fmtMoney(request.totalAmount)} to ${payerName}? This sends real money.`)) return
+    setRefunding(true)
+    setRefundError('')
+    try {
+      await refundPromotionPayment(requestId)
+      onRefunded()
+      onClose()
+    } catch (err) {
+      setRefundError(err instanceof ApiError ? err.message : 'Could not start the refund.')
+    } finally {
+      setRefunding(false)
+    }
+  }
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -107,6 +130,27 @@ function PromotionPaymentDetailModal({ requestId, onClose }) {
                 <DetailRow label="Created">{fmtDateTime(request.createdAt)}</DetailRow>
                 <DetailRow label="Responded On">{fmtDate(request.respondedAt)}</DetailRow>
               </div>
+              {request.declineReason === 'NO_RESPONSE' && <DetailRow label="Cancelled Because">The creator did not respond in time</DetailRow>}
+              {request.qrVerifiedAt && (
+                <div className="grid grid-cols-2 gap-4">
+                  <DetailRow label="Verified">{fmtDate(request.qrVerifiedAt)} ({request.visitVerifiedBy})</DetailRow>
+                  <DetailRow label="Completed">{fmtDate(request.completedAt)}</DetailRow>
+                </div>
+              )}
+              {extra.earnings && (
+                <DetailRow label="Earnings">
+                  Commission {fmtMoney(extra.earnings.commissionAmount)} ({extra.earnings.commissionRate}%) · Creator {fmtMoney(extra.earnings.creatorRevenue)} · {extra.earnings.status === 'SETTLED' ? 'Paid' : 'Payout pending'}
+                </DetailRow>
+              )}
+              {extra.refund && (
+                <DetailRow label="Refund">{fmtMoney(extra.refund.amount)} · {extra.refund.status}{extra.refund.failureReason ? ` (${extra.refund.failureReason})` : ''}</DetailRow>
+              )}
+              {refundError && <p className="text-sm text-danger font-semibold">{refundError}</p>}
+              {canRefund && (
+                <button onClick={refund} disabled={refunding} className="w-full py-2.5 rounded-xl bg-danger text-white text-sm font-bold disabled:opacity-50">
+                  {refunding ? 'Refunding…' : `Refund ${fmtMoney(request.totalAmount)}`}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -166,6 +210,8 @@ export default function PromotionPaymentsPage() {
           <option value="">Any payment status</option>
           <option value="PENDING">Pending</option>
           <option value="PAID">Paid</option>
+          <option value="REFUND_INITIATED">Refund initiated</option>
+          <option value="REFUNDED">Refunded</option>
         </select>
         <select className={selectCls} value={filters.status} onChange={e => setF('status', e.target.value)}>
           <option value="">Any request status</option>
@@ -238,7 +284,7 @@ export default function PromotionPaymentsPage() {
         </div>
       </div>
 
-      {viewingId && <PromotionPaymentDetailModal requestId={viewingId} onClose={() => setViewingId(null)} />}
+      {viewingId && <PromotionPaymentDetailModal requestId={viewingId} onClose={() => setViewingId(null)} onRefunded={load} />}
     </div>
   )
 }

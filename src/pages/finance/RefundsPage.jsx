@@ -28,6 +28,7 @@ const SOURCE_LABEL = {
   EVENT_BOOKING: "Event Ticket",
   WALLET_TXN: "Wallet Purchase",
   REGISTRATION_FEE: "Registration Fee",
+  PROMOTION: "Creator Promotion",
 };
 const STATUS_STYLES = {
   PROCESSED: "bg-success/10 text-success",

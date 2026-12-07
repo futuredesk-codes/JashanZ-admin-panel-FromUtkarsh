@@ -26,6 +26,29 @@ export const getPromotionPayments = (params) =>
   api.get("/finance/promotion-payments", params);
 export const getPromotionPaymentDetails = (id) =>
   api.get(`/finance/promotion-payments/${id}`);
+export const refundPromotionPayment = (id) =>
+  api.post(`/finance/promotion-payments/${id}/refund`);
+export const getCreatorLedgerList = (params) =>
+  api.get("/finance/creator-ledger", params);
+export const getCreatorLedger = (creatorId) =>
+  api.get(`/finance/creator-ledger/${creatorId}`);
+export const getCreatorLedgerPromotions = (creatorId, params) =>
+  api.get(`/finance/creator-ledger/${creatorId}/promotions`, params);
+export const getCreatorPayouts = (params) =>
+  api.get("/finance/creator-payouts", params);
+export const getCreatorPendingCommissions = (creatorId, params) =>
+  api.get(`/finance/creator-payouts/${creatorId}/pending`, params);
+// without a creatorId: the payouts of every creator
+export const getCreatorPayoutHistory = (creatorId, params) =>
+  api.get(`/finance/creator-payouts/${creatorId ? `${creatorId}/` : ""}history`, params);
+export const markCreatorPaid = (creatorId, payload) =>
+  api.post(`/finance/creator-payouts/${creatorId}/mark-paid`, payload);
+export const verifyCreatorBank = (creatorId) =>
+  api.post(`/finance/creator-payouts/${creatorId}/verify-bank`, {});
+export const payCreatorViaCashfree = (creatorId, payload) =>
+  api.post(`/finance/creator-payouts/${creatorId}/pay-cashfree`, payload);
+export const refreshCreatorPayout = (payoutId) =>
+  api.post(`/finance/creator-payouts/payouts/${payoutId}/refresh`, {});
 export const getFinancePayouts = (params) =>
   api.get("/finance/settlements", params);
 export const getFinancePayoutsByVendor = (params) =>

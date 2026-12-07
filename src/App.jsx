@@ -36,6 +36,9 @@ import RevenuePage from "./pages/finance/RevenuePage";
 import VendorPaymentsPage from "./pages/finance/VendorPaymentsPage";
 import BookingPaymentsPage from "./pages/finance/BookingPaymentsPage";
 import PromotionPaymentsPage from "./pages/finance/PromotionPaymentsPage";
+import CreatorPayoutsPage from "./pages/finance/CreatorPayoutsPage";
+import CreatorLedgerPage from "./pages/finance/CreatorLedgerPage";
+import CreatorLedgerDetailPage from "./pages/finance/CreatorLedgerDetailPage";
 import PayoutsPage from "./pages/finance/PayoutsPage";
 import VendorSettlementsPage from "./pages/finance/VendorSettlementsPage";
 import VendorLedgerPage from "./pages/finance/VendorLedgerPage";
@@ -463,6 +466,30 @@ function AppRoutes() {
           }
         />
 
+        <Route
+          path="creator-payouts"
+          element={
+            <PagePermissionGuard pageId="financeVendorSettlements">
+              <CreatorPayoutsPage />
+            </PagePermissionGuard>
+          }
+        />
+        <Route
+          path="creator-payouts/ledger"
+          element={
+            <PagePermissionGuard pageId="financeVendorSettlements">
+              <CreatorLedgerPage />
+            </PagePermissionGuard>
+          }
+        />
+        <Route
+          path="creator-payouts/ledger/:creatorId"
+          element={
+            <PagePermissionGuard pageId="financeVendorSettlements">
+              <CreatorLedgerDetailPage />
+            </PagePermissionGuard>
+          }
+        />
         <Route
           path="vendor-settlements"
           element={

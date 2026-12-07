@@ -81,14 +81,14 @@ export default function VendorLedgerPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard label="Earned by vendors" value={fmtMoney(totals.service.earned)} hint={`${totals.vendors} vendors · vendor share of completed bookings`} tone="text-slate-800" />
           <StatCard label="Paid" value={fmtMoney(totals.service.paid)} hint="Already settled to vendors" tone="text-success" />
-          <StatCard label="Pending payout" value={fmtMoney(totals.service.pending)} hint="Owed now — pay from Pending Vendor Settlements" tone="text-warning" />
+          <StatCard label="Pending payout" value={fmtMoney(totals.service.pending)} hint="Owed now — pay from Vendor Settlements" tone="text-warning" />
           <StatCard label="On hold" value={fmtMoney(totals.service.onHold)} hint="Waiting on a refund before it can be paid" tone="text-slate-500" />
         </div>
       )}
 
       {totals && totals.event.earned > 0 && (
         <div className="bg-info/8 border border-info/20 text-slate-700 rounded-xl px-4 py-3 text-xs leading-relaxed">
-          <b>Event ticket earnings: {fmtMoney(totals.event.earned)}</b> ({fmtMoney(totals.event.pending)} pending). These are shown separately on each vendor's page and are <b>not</b> included in the numbers above or in Pending Vendor Settlements — there is no payout flow for event tickets yet.
+          <b>Event ticket earnings: {fmtMoney(totals.event.earned)}</b> ({fmtMoney(totals.event.pending)} pending). These are shown separately on each vendor's page and are <b>not</b> included in the numbers above or in Vendor Settlements — there is no payout flow for event tickets yet.
         </div>
       )}
 

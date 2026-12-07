@@ -10,7 +10,7 @@ import { usePermissions } from '../../context/PermissionsContext'
 import { shownRange, totalPagesOf } from '../../utils/pageRange'
 import { CopyButton } from './VendorSettlementsPage'
 
-// Paying creators for completed promotions. Same screen and same two ways of paying as Pending Vendor Settlements.
+// Paying creators for completed promotions. Same screen and same two ways of paying as Vendor Settlements.
 
 const fmtMoney = n => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 const fmtPaise = n => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

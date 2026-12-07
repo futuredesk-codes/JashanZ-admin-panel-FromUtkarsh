@@ -218,7 +218,7 @@ function EventsTab({ businessId }) {
   return (
     <div className="space-y-4">
       <div className="bg-warning/8 border border-warning/25 rounded-xl px-4 py-3 text-xs text-slate-700 leading-relaxed">
-        <b>No payout flow for event tickets yet.</b> Amounts here are what the vendor earned from accepted tickets (ticket price after the 10.5% platform commission). They are not part of Pending Vendor Settlements, so paying them out has to be tracked outside this portal for now.
+        <b>No payout flow for event tickets yet.</b> Amounts here are what the vendor earned from accepted tickets (ticket price after the 10.5% platform commission). They are not part of Vendor Settlements, so paying them out has to be tracked outside this portal for now.
       </div>
       {error && <div className="bg-danger/8 text-danger rounded-xl px-4 py-3 text-sm font-semibold">{error}</div>}
       <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden">

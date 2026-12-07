@@ -203,7 +203,7 @@ function BookingDetailModal({ c, settlement, onClose }) {
   )
 }
 
-/* ── The bookings this payout was for (the same rows Pending Vendor Settlements showed before it was paid) ── */
+/* ── The bookings this payout was for (the same rows Vendor Settlements showed before it was paid) ── */
 const BOOKING_STATUS_STYLES = { CONFIRMED: 'bg-brand/10 text-brand', COMPLETED: 'bg-success/10 text-success', CANCELLED: 'bg-danger/10 text-danger', PENDING: 'bg-info/10 text-info' }
 
 function SettlementBookings({ settlementId, amount, settlement }) {
@@ -635,7 +635,7 @@ export default function PayoutsPage() {
       </div>
 
       <p className="text-xs text-slate-400 -mt-2">
-        Read-only history of settlements already recorded — to pay a vendor, use Pending Vendor Settlements. GST is derived at {gstRate}% on the platform commission for reconciliation — it isn't stored per settlement.
+        Read-only history of settlements already recorded — to pay a vendor, use Vendor Settlements. GST is derived at {gstRate}% on the platform commission for reconciliation — it isn't stored per settlement.
       </p>
 
       {invalidRange && <div className="bg-danger/8 text-danger rounded-xl px-4 py-3 text-sm font-semibold">"From" date is after "To" date.</div>}

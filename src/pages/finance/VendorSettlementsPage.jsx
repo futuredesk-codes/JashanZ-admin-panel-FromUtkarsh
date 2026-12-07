@@ -782,7 +782,7 @@ export default function VendorSettlementsPage() {
   return (
     <div className="space-y-5 pb-6">
       <div>
-        <h1 className="text-xl font-black text-slate-800">Pending Vendor Settlements</h1>
+        <h1 className="text-xl font-black text-slate-800">Vendor Settlements</h1>
         <p className="text-sm text-slate-500 mt-0.5">Every vendor with a pending payout — view their bookings (filterable by date), record a payment, or check their settlement history</p>
       </div>
 

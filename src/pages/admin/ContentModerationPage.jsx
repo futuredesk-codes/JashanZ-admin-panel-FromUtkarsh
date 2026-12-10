@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   getAllBooms, getAllPosts, suspendBoom, suspendPost, reactivateBoom, reactivatePost, removeBoom, removePost,
+  dismissBoomReports, dismissPostReports,
 } from '../../api/content'
+import { useReportCounts, notifyReportsChanged } from '../../utils/reportCounts'
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
 import ConfirmDialog from '../../components/ConfirmDialog'
@@ -13,6 +15,16 @@ const fmtDateTime = d => (d ? new Date(d).toLocaleString('en-IN', { year: 'numer
 // predating the moderationStatus field would otherwise render a blank badge
 // and lose its Suspend/Reactivate button if that ever slips through.
 const effectiveStatus = item => item.moderationStatus || (item.isActive ? 'ACTIVE' : 'REMOVED')
+
+// The grievance policy promises action on a report within this many hours.
+const REVIEW_HOURS = 24
+
+const waitingFor = since => {
+  if (!since) return { label: '—', late: false }
+  const hours = Math.max(0, (Date.now() - new Date(since).getTime()) / 3600000)
+  const label = hours < 1 ? `${Math.floor(hours * 60)} min` : hours < 48 ? `${Math.floor(hours)} h` : `${Math.floor(hours / 24)} days`
+  return { label, late: hours >= REVIEW_HOURS }
+}
 
 const AUTHOR_MODELS = [
   { value: '', label: 'All roles' },
@@ -34,6 +46,7 @@ const IconEye = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none
 const IconPause = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
 const IconPlay = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
 const IconTrash = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+const IconCheck = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
 const IconX = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
 
 /* ── Preview modal — shows the media + full caption/description ── */
@@ -84,7 +97,7 @@ function PreviewModal({ item, type, onClose }) {
 }
 
 /* ── One content-type tab (Booms or Posts) — shares the same table/filter/action shape ── */
-function ContentTable({ type }) {
+function ContentTable({ type, reported }) {
   const { can } = usePermissions()
   const canAct = can('contentModeration', 'FULL')
 
@@ -92,6 +105,7 @@ function ContentTable({ type }) {
   const doSuspend = type === 'boom' ? suspendBoom : suspendPost
   const doReactivate = type === 'boom' ? reactivateBoom : reactivatePost
   const doRemove = type === 'boom' ? removeBoom : removePost
+  const doDismiss = type === 'boom' ? dismissBoomReports : dismissPostReports
 
   const [items, setItems] = useState([])
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, hasNextPage: false })
@@ -121,15 +135,36 @@ function ContentTable({ type }) {
     const params = { page, limit: 20 }
     if (debouncedSearch) params.search = debouncedSearch
     if (authorModel) params.authorModel = authorModel
-    if (status) params.status = status
+    if (reported) params.reported = 'true'
+    else if (status) params.status = status
     fetchList(params)
       .then(data => { setItems(data.items || []); setPagination(data.pagination || { total: 0, page: 1, limit: 20, hasNextPage: false }) })
       .catch(err => setError(err instanceof ApiError ? err.message : `Could not load ${type === 'boom' ? 'booms' : 'posts'}.`))
       .finally(() => setLoading(false))
-  }, [page, debouncedSearch, authorModel, status, fetchList, type])
+  }, [page, debouncedSearch, authorModel, status, reported, fetchList, type])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load()'s own setState calls are the fetch-on-filter-change trigger, not a derived-render value
   useEffect(() => { load() }, [load])
+
+  const afterReview = () => {
+    notifyReportsChanged()
+    if (!reported) return
+    if (items.length === 1 && page > 1) setPage(p => p - 1)
+    else load()
+  }
+
+  const handleDismiss = async (item) => {
+    setActioningId(item._id)
+    setActionError('')
+    try {
+      await doDismiss(item._id)
+      afterReview()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not clear the reports.')
+    } finally {
+      setActioningId(null)
+    }
+  }
 
   const handleSuspend = async (item) => {
     setActioningId(item._id)
@@ -137,6 +172,7 @@ function ContentTable({ type }) {
     try {
       await doSuspend(item._id)
       setItems(prev => prev.map(i => i._id === item._id ? { ...i, moderationStatus: 'SUSPENDED', isActive: false } : i))
+      afterReview()
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not suspend this content.')
     } finally {
@@ -150,6 +186,7 @@ function ContentTable({ type }) {
     try {
       await doReactivate(item._id)
       setItems(prev => prev.map(i => i._id === item._id ? { ...i, moderationStatus: 'ACTIVE', isActive: true } : i))
+      notifyReportsChanged()
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not reactivate this content.')
     } finally {
@@ -165,6 +202,7 @@ function ContentTable({ type }) {
       await doRemove(removeTarget._id)
       setItems(prev => prev.map(i => i._id === removeTarget._id ? { ...i, moderationStatus: 'REMOVED', isActive: false } : i))
       setRemoveTarget(null)
+      afterReview()
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not remove this content.')
     } finally {
@@ -185,12 +223,14 @@ function ContentTable({ type }) {
         <select className={selectCls} value={authorModel} onChange={e => { setAuthorModel(e.target.value); setPage(1) }}>
           {AUTHOR_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
         </select>
-        <select className={selectCls} value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
-          <option value="">Any status</option>
-          <option value="ACTIVE">Active</option>
-          <option value="SUSPENDED">Suspended</option>
-          <option value="REMOVED">Removed</option>
-        </select>
+        {!reported && (
+          <select className={selectCls} value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
+            <option value="">Any status</option>
+            <option value="ACTIVE">Active</option>
+            <option value="SUSPENDED">Suspended</option>
+            <option value="REMOVED">Removed</option>
+          </select>
+        )}
         {anyFilter && (
           <button onClick={() => { setSearch(''); setAuthorModel(''); setStatus(''); setPage(1) }} className="text-xs font-semibold text-slate-400 hover:text-slate-600">Clear</button>
         )}
@@ -204,7 +244,7 @@ function ContentTable({ type }) {
           <table className="w-full text-sm">
             <thead className="bg-slate-50/70 border-b border-slate-100">
               <tr>
-                {['Author', 'Role', (type === 'boom' ? 'Caption' : 'Description'), 'Reports', 'Status', 'Posted', 'Actions'].map(h => (
+                {['Author', 'Role', (type === 'boom' ? 'Caption' : 'Description'), 'Reports', (reported ? 'Waiting' : 'Status'), 'Posted', 'Actions'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-slate-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
                 ))}
               </tr>
@@ -213,11 +253,12 @@ function ContentTable({ type }) {
               {loading ? (
                 <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-400 text-sm">Loading…</td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-400 text-sm">No {type === 'boom' ? 'booms' : 'posts'} match your filters</td></tr>
+                <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-400 text-sm">{reported && !anyFilter ? `No reported ${type === 'boom' ? 'booms' : 'posts'} waiting for review` : `No ${type === 'boom' ? 'booms' : 'posts'} match your filters`}</td></tr>
               ) : items.map(item => {
                 const authorName = item.author?.name || item.author?.username || 'Unknown'
                 const text = type === 'boom' ? item.caption : item.description
                 const status = effectiveStatus(item)
+                const waiting = waitingFor(item.firstReportAt)
                 return (
                   <tr key={item._id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setPreviewItem(item)}>
                     <td className="px-4 py-3">
@@ -231,11 +272,23 @@ function ContentTable({ type }) {
                     <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{item.authorModel}</td>
                     <td className="px-4 py-3 text-xs text-slate-600 max-w-[220px] truncate">{text || '—'}</td>
                     <td className="px-4 py-3 text-xs font-bold text-slate-800 whitespace-nowrap">{item.reportsCount || 0}</td>
-                    <td className="px-4 py-3 whitespace-nowrap"><span className={`px-2.5 py-1 rounded-full text-xs font-bold ${STATUS_STYLES[status] || 'bg-slate-100 text-slate-500'}`}>{status}</span></td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {reported
+                        ? <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${waiting.late ? 'bg-danger/10 text-danger' : 'bg-warning/10 text-warning'}`} title={waiting.late ? `Over ${REVIEW_HOURS} hours` : undefined}>{waiting.label}</span>
+                        : <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${STATUS_STYLES[status] || 'bg-slate-100 text-slate-500'}`}>{status}</span>}
+                    </td>
                     <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{fmtDateTime(item.createdAt)}</td>
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1">
                         <button onClick={() => setPreviewItem(item)} className="w-7 h-7 flex items-center justify-center rounded-lg bg-info/8 text-info hover:bg-info/15 transition-colors" title="Preview"><IconEye /></button>
+                        {canAct && reported && (
+                          <button
+                            onClick={() => handleDismiss(item)}
+                            disabled={actioningId === item._id}
+                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-success/8 text-success hover:bg-success/15 transition-colors disabled:opacity-40"
+                            title="Keep: content is fine, clear these reports"
+                          ><IconCheck /></button>
+                        )}
                         {canAct && status === 'ACTIVE' && (
                           <button
                             onClick={() => handleSuspend(item)}
@@ -295,6 +348,10 @@ function ContentTable({ type }) {
 
 export default function ContentModerationPage() {
   const [tab, setTab] = useState('boom') // 'boom' | 'post'
+  const [reported, setReported] = useState(false)
+  const { can } = usePermissions()
+  const counts = useReportCounts(can('contentModeration', 'READ'))
+  const waitingByTab = { boom: counts.booms, post: counts.posts }
 
   return (
     <div className="space-y-4 pb-6">
@@ -305,7 +362,7 @@ export default function ContentModerationPage() {
         </p>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {[{ id: 'boom', label: 'Booms' }, { id: 'post', label: 'Posts' }].map(t => (
           <button
             key={t.id}
@@ -315,11 +372,25 @@ export default function ContentModerationPage() {
             }`}
           >
             {t.label}
+            {waitingByTab[t.id] > 0 && (
+              <span className="ml-2 inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-danger text-white text-[11px]">{waitingByTab[t.id]}</span>
+            )}
           </button>
         ))}
+        <div className="flex gap-1 ml-auto bg-white border border-slate-200 rounded-xl p-1">
+          {[{ value: false, label: 'All content' }, { value: true, label: 'Reported' }].map(v => (
+            <button
+              key={v.label}
+              onClick={() => setReported(v.value)}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${reported === v.value ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <ContentTable key={tab} type={tab} />
+      <ContentTable key={`${tab}-${reported}`} type={tab} reported={reported} />
     </div>
   )
 }

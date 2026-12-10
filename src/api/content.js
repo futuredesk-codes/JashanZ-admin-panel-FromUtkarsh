@@ -14,5 +14,10 @@ export const reactivatePost = (id) => api.post(`/admin/content/post/${id}/reacti
 export const getReportedUsers = (params) => api.get('/admin/reported-users', params)
 export const updateReportedUserStatus = (id, status) => api.post(`/admin/reported-users/${id}/status`, { status })
 
+/* ── Reports waiting for review (Booms & Posts) ── */
+export const getReportCounts = () => api.get('/admin/content/report-counts')
+export const dismissBoomReports = (id) => api.post(`/admin/content/boom/${id}/dismiss-reports`)
+export const dismissPostReports = (id) => api.post(`/admin/content/post/${id}/dismiss-reports`)
+
 export const removeBoom = (id) => api.post(`/admin/content/boom/${id}/remove`)
 export const removePost = (id) => api.post(`/admin/content/post/${id}/remove`)

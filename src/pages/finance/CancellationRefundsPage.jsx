@@ -94,6 +94,8 @@ function ViewModal({ booking, onClose }) {
   const feesKnown = booking.platformFee != null && booking.markupAmount != null
   const unknownRefund = booking.refunded && booking.refundAmount == null
   const rawKnown = booking.totalAmount != null
+  // cancelled by the vendor or the customer: nothing is withheld, so there is no calculation to show
+  const fullRefund = Boolean(booking.cancelledBy) && !unknownRefund && !(booking.deductedFee > 0)
 
   // Reconstruct the same steps calcCancellationDeduction runs server-side, so
   // an admin can see exactly how platformFee/markupAmount were derived from
@@ -152,7 +154,12 @@ function ViewModal({ booking, onClose }) {
           <div className="bg-slate-50 rounded-xl p-4 space-y-4">
             <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">How the Withheld Amount Was Calculated</p>
 
-            {rawKnown && feesKnown ? (
+            {fullRefund ? (
+              <>
+                <p className="text-sm text-slate-500">Cancelled by the {booking.cancelledBy === 'VENDOR' ? 'vendor' : 'customer'}, so nothing is withheld: the customer gets back everything they paid.</p>
+                <DetailRow label={booking.refunded ? 'Refunded amount' : 'Refundable amount'} value={fmtMoney(booking.refundAmount)} bold />
+              </>
+            ) : rawKnown && feesKnown ? (
               <>
                 <div className="space-y-2">
                   <FormulaRow
@@ -226,7 +233,7 @@ function ViewModal({ booking, onClose }) {
             <div className="border-t border-slate-200 pt-2 mt-1">
               {unknownRefund
                 ? <DetailRow label="Refunded amount" value="Unknown — refunded outside this flow" bold />
-                : !rawKnown && <DetailRow label={booking.refunded ? 'Refunded amount' : 'Refundable amount'} value={fmtMoney(booking.refundAmount)} bold />}
+                : !rawKnown && !fullRefund && <DetailRow label={booking.refunded ? 'Refunded amount' : 'Refundable amount'} value={fmtMoney(booking.refundAmount)} bold />}
             </div>
           </div>
         </div>
@@ -300,6 +307,14 @@ function RefundModal({ booking, onClose, onDone }) {
   )
 }
 
+const REFUND_TYPE = {
+  BOOKING: 'Service booking',
+  EVENT_BOOKING: 'Event ticket',
+  REGISTRATION_FEE: 'Registration fee',
+  PROMOTION: 'Creator promotion',
+  WALLET_TXN: 'Coin recharge',
+}
+
 /* ── View a history row's full details ── */
 function HistoryViewModal({ refund, onClose, onCheckStatus, checking }) {
   const canCheck = refund.status === 'INITIATED' && refund.method === 'GATEWAY'
@@ -312,7 +327,8 @@ function HistoryViewModal({ refund, onClose, onCheckStatus, checking }) {
         </div>
         <div className="p-6 space-y-5">
           <div className="space-y-1.5 text-sm">
-            <DetailRow label="Booking ID" value={shortId(refund.sourceId)} />
+            <DetailRow label="Type" value={REFUND_TYPE[refund.sourceType] || refund.sourceType} />
+            <DetailRow label={refund.sourceType === 'EVENT_BOOKING' ? 'Ticket ID' : refund.sourceType === 'BOOKING' ? 'Booking ID' : 'Reference ID'} value={shortId(refund.sourceId)} />
             <DetailRow label="Refunded to" value={refund.payer?.name} />
             <DetailRow label="Vendor" value={refund.vendor?.name} />
             <DetailRow label="Reason" value={refund.reason} />
@@ -448,7 +464,10 @@ function HistoryPanel() {
                 <tr><td colSpan={11} className="px-4 py-12 text-center text-slate-400 text-sm">No cancellation refunds match your filters</td></tr>
               ) : items.map(r => (
                 <tr key={r._id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 text-xs font-bold text-slate-800">{r.payer?.name}</td>
+                  <td className="px-4 py-3 text-xs font-bold text-slate-800">
+                    {r.payer?.name}
+                    {r.sourceType !== 'BOOKING' && <span className="block mt-0.5 text-[11px] font-semibold text-info">{REFUND_TYPE[r.sourceType] || r.sourceType}</span>}
+                  </td>
                   <td className="px-4 py-3 text-xs text-slate-600">{r.vendor?.name || '—'}</td>
                   <td className="px-4 py-3 font-bold text-slate-800 whitespace-nowrap">{fmtMoney(r.amount)}</td>
                   <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{r.deductedFee != null ? `- ${fmtMoney(r.deductedFee)}` : '—'}</td>
@@ -568,7 +587,7 @@ export default function CancellationRefundsPage() {
     <div className="space-y-5 pb-6">
       <div>
         <h1 className="text-xl font-black text-slate-800">Booking Cancellation Refunds</h1>
-        <p className="text-sm text-slate-500 mt-0.5">Refund cancelled or rejected bookings — commission and markup are withheld automatically before the refund is issued.</p>
+        <p className="text-sm text-slate-500 mt-0.5">Refund cancelled or rejected bookings — everything the customer paid is refunded, whoever cancelled.</p>
       </div>
 
       {!canInitiate && (

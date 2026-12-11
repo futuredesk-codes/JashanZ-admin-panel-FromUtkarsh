@@ -1,6 +1,7 @@
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAdminAuth } from '../../context/AdminAuthContext'
 import { usePermissions } from '../../context/PermissionsContext'
+import { useReportCounts } from '../../utils/reportCounts'
 
 const NAV_GROUPS = [
   {
@@ -119,7 +120,7 @@ const NAV_GROUPS = [
   },
 ]
 
-function NavContent({ groups, activeId, onNavigate, onLogout }) {
+function NavContent({ groups, activeId, badges, onNavigate, onLogout }) {
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <nav className="flex-1 px-3.5 py-2 overflow-y-auto no-scrollbar">
@@ -139,6 +140,11 @@ function NavContent({ groups, activeId, onNavigate, onLogout }) {
                 >
                   <span className="shrink-0"><Icon /></span>
                   <span className="truncate">{label}</span>
+                  {badges[id] > 0 && (
+                    <span className="ml-auto shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-danger text-white text-[11px] font-bold flex items-center justify-center" title={`${badges[id]} waiting for review`}>
+                      {badges[id] > 99 ? '99+' : badges[id]}
+                    </span>
+                  )}
                 </button>
               )
             })}
@@ -166,6 +172,8 @@ export default function AdminSidebar({ open, onClose }) {
   const { pathname } = useLocation()
   const { logout } = useAdminAuth()
   const { can } = usePermissions()
+  const reportCounts = useReportCounts(can('contentModeration', 'READ'))
+  const badges = { 'content-moderation': reportCounts.total }
 
   const visibleGroups = NAV_GROUPS.map(group => ({
     ...group,
@@ -203,7 +211,7 @@ export default function AdminSidebar({ open, onClose }) {
             </div>
           </div>
         </div>
-        <NavContent groups={visibleGroups} activeId={activeId} onNavigate={handleNavigate} onLogout={handleLogout} />
+        <NavContent groups={visibleGroups} activeId={activeId} badges={badges} onNavigate={handleNavigate} onLogout={handleLogout} />
       </aside>
 
       {/* ── Mobile bottom drawer ── */}
@@ -247,7 +255,7 @@ export default function AdminSidebar({ open, onClose }) {
         </div>
 
         <div className="overflow-y-auto no-scrollbar" style={{ maxHeight: 'calc(82vh - 80px)' }}>
-          <NavContent groups={visibleGroups} activeId={activeId} onNavigate={handleNavigate} onLogout={handleLogout} />
+          <NavContent groups={visibleGroups} activeId={activeId} badges={badges} onNavigate={handleNavigate} onLogout={handleLogout} />
         </div>
       </div>
     </>

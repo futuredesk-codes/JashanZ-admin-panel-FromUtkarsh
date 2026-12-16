@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { exportFinanceReport } from '../../api/finance'
 import { ApiError } from '../../api/client'
+import { escapeHtml, csvEscape, defuseFormula } from '../../utils/reportExport'
 
 /* ── Report definitions: each maps a UI card to a real backend `type` + expected columns ── */
 const REPORT_SECTIONS = [
@@ -142,11 +143,6 @@ const IconCalendar = () => <svg width="14" height="14" viewBox="0 0 24 24" fill=
 const IconClose = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
 
 /* ── CSV / export helpers ── */
-const csvEscape = (v) => {
-  const s = v === undefined || v === null ? '' : String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
 const flattenValue = (v) => {
   if (v === null || v === undefined) return ''
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'
@@ -182,11 +178,11 @@ const buildCsv = (columns, rows) => {
 }
 
 const buildHtmlTable = (columns, rows, title, subtitle) => {
-  const head = columns.map(([, label]) => `<th>${label}</th>`).join('')
+  const head = columns.map(([, label]) => `<th>${escapeHtml(label)}</th>`).join('')
   const body = rows.length
-    ? rows.map((row) => `<tr>${columns.map(([key]) => `<td>${flattenValue(row[key])}</td>`).join('')}</tr>`).join('')
+    ? rows.map((row) => `<tr>${columns.map(([key]) => `<td>${escapeHtml(defuseFormula(flattenValue(row[key])))}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${columns.length}" style="text-align:center;color:#94a3b8">No data for the selected date range</td></tr>`
-  return `<html><head><meta charset="utf-8"><title>${title}</title>
+  return `<html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
     <style>
       body{font-family:Arial,sans-serif;padding:16px}
       h1{font-size:16px;margin-bottom:4px}
@@ -195,7 +191,7 @@ const buildHtmlTable = (columns, rows, title, subtitle) => {
       th,td{border:1px solid #cbd5e1;padding:6px 10px;font-size:12px;text-align:left}
       th{background:#f1f5f9}
     </style></head>
-    <body><h1>${title}</h1>${subtitle ? `<p class="sub">${subtitle}</p>` : ''}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`
+    <body><h1>${escapeHtml(title)}</h1>${subtitle ? `<p class="sub">${escapeHtml(subtitle)}</p>` : ''}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`
 }
 
 // Machine-safe filename fragment describing the exported period.

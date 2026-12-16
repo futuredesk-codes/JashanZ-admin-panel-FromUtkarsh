@@ -43,8 +43,13 @@ export function rangeLabelFor(from, to) {
 }
 
 /* ── CSV / table builders ── */
+// A spreadsheet runs a cell that starts like a formula. Text typed by a customer is kept as text by a leading
+// quote; numbers and phone numbers ("+91 ...", "-500") are left as they are.
+const FORMULA_START = /^[=@\t\r]|^[+-](?![\d\s().-]*$)/
+export const defuseFormula = (v) => (typeof v === 'string' && FORMULA_START.test(v) ? `'${v}` : v)
+
 export const csvEscape = (v) => {
-  const s = v === undefined || v === null ? '' : String(v)
+  const s = v === undefined || v === null ? '' : String(defuseFormula(v))
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
@@ -82,12 +87,22 @@ export const buildCsv = (columns, rows) => {
   return lines.join('\n')
 }
 
+// Names and other text typed by customers end up in these tables, and the same HTML is opened in a
+// print window of this panel: everything must go in as text, never as markup.
+export const escapeHtml = (v) =>
+  String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
 export const buildHtmlTable = (columns, rows, title, subtitle) => {
-  const head = columns.map(([, label]) => `<th>${label}</th>`).join('')
+  const head = columns.map(([, label]) => `<th>${escapeHtml(label)}</th>`).join('')
   const body = rows.length
-    ? rows.map((row) => `<tr>${columns.map(([key]) => `<td>${flattenValue(row[key])}</td>`).join('')}</tr>`).join('')
+    ? rows.map((row) => `<tr>${columns.map(([key]) => `<td>${escapeHtml(defuseFormula(flattenValue(row[key])))}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${columns.length}" style="text-align:center;color:#94a3b8">No data for the selected filters</td></tr>`
-  return `<html><head><meta charset="utf-8"><title>${title}</title>
+  return `<html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
     <style>
       body{font-family:Arial,sans-serif;padding:16px}
       h1{font-size:16px;margin-bottom:4px}
@@ -96,7 +111,7 @@ export const buildHtmlTable = (columns, rows, title, subtitle) => {
       th,td{border:1px solid #cbd5e1;padding:6px 10px;font-size:12px;text-align:left}
       th{background:#f1f5f9}
     </style></head>
-    <body><h1>${title}</h1>${subtitle ? `<p class="sub">${subtitle}</p>` : ''}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`
+    <body><h1>${escapeHtml(title)}</h1>${subtitle ? `<p class="sub">${escapeHtml(subtitle)}</p>` : ''}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`
 }
 
 /** Machine-safe filename fragment describing the exported period. */

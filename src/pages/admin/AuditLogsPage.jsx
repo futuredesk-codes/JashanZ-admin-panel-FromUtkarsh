@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { getAuditLogs } from '../../api/auditLogs'
 import { ApiError } from '../../api/client'
 import { shownRange, totalPagesOf } from '../../utils/pageRange'
+import { csvEscape } from '../../utils/reportExport'
 
 const MODULES = [
   'Businesses', 'Creators', 'Categories', 'Event Circles', 'Commission', 'Settlements',
@@ -22,11 +23,6 @@ const fmtDateTime = (d) => {
     date: dt.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: '2-digit' }),
     time: dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
   }
-}
-
-const csvEscape = (v) => {
-  const s = v === undefined || v === null ? '' : String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 /* ── Icons ── */

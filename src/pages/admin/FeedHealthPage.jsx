@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
-import { getRankingStatus, getRankingMetrics, getTopRanked, getFlagged, clearFlag as clearFlagApi } from '../../api/ranking'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { getRankingStatus, getRankingMetrics, getTopRanked, getFlagged, clearFlag as clearFlagApi, setRankingSwitch } from '../../api/ranking'
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
 
@@ -57,6 +58,14 @@ const POST_METRICS = [
   { key: 'reportPer100', label: 'Reports / 100', fmt: (v) => v.toFixed(2), better: 'down' },
 ]
 
+// the switch choices, in rollout order
+const SWITCH_OPTIONS = [
+  { mode: 'off', label: 'Off', hint: 'Everyone gets the newest-first feed' },
+  { mode: 'optin', label: 'Team test', hint: 'Ranked only for requests with ?ranked=1; normal users see no change' },
+  { mode: 'percent', label: 'A/B test', hint: 'Ranked for a share of viewers, the rest newest first' },
+  { mode: 'on', label: 'On', hint: 'Everyone gets the ranked feed' },
+]
+
 const modeTextOf = (c) => (c ? (c.mode === 'percent' ? `A/B test: ranked for ${c.rankedPercent}% of viewers` : MODE_TEXT[c.mode]) : '')
 
 const fmtDateTime = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
@@ -72,11 +81,159 @@ const combine = (rows, m) => {
   return total ? usable.reduce((s, r) => s + r[m.key] * weight(r), 0) / total : null
 }
 
-function Card({ title, children, right }) {
+// "i" icon; hovering (or focusing it with the keyboard) opens a short explanation. `lines` = paragraphs.
+// The popup is drawn on document.body (portal) with a fixed position, so no card can cover or cut it; it opens
+// below the icon, or above when there is no room, and stays inside the window. It stays open while the mouse is on
+// the icon or on the popup itself (a short delay lets the mouse cross the gap); a click pins it for touch screens.
+const TIP_WIDTH = 320
+function InfoTip({ lines }) {
+  const btnRef = useRef(null)
+  const tipRef = useRef(null)
+  const [pos, setPos] = useState(null)
+  const closeTimer = useRef(null)
+
+  const cancelClose = () => clearTimeout(closeTimer.current)
+  const hideSoon = () => {
+    cancelClose()
+    closeTimer.current = setTimeout(() => setPos(null), 200)
+  }
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
+
+  const show = () => {
+    cancelClose()
+    if (pos) return
+    const r = btnRef.current?.getBoundingClientRect()
+    if (!r) return
+    const width = Math.min(TIP_WIDTH, window.innerWidth - 16)
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8))
+    setPos({ left, width, top: r.bottom + 8, anchorTop: r.top })
+  }
+  const hide = () => {
+    cancelClose()
+    setPos(null)
+  }
+
+  // after the first paint, flip above the icon when the popup would leave the bottom of the window
+  useLayoutEffect(() => {
+    if (!pos || pos.flipped || !tipRef.current) return
+    const h = tipRef.current.offsetHeight
+    if (pos.top + h > window.innerHeight - 8) {
+      const above = pos.anchorTop - 8 - h
+      setPos({ ...pos, top: above >= 8 ? above : Math.max(8, window.innerHeight - 8 - h), flipped: true })
+    }
+  }, [pos])
+
+  // page scroll / resize closes it (scrolling inside the popup does not)
+  const isOpen = Boolean(pos)
+  useEffect(() => {
+    if (!isOpen) return
+    const close = () => {
+      clearTimeout(closeTimer.current)
+      setPos(null)
+    }
+    const onScroll = (e) => {
+      if (!tipRef.current?.contains(e.target)) close()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [isOpen])
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        aria-label="Is section ke baare me"
+        onMouseEnter={show}
+        onMouseLeave={hideSoon}
+        onFocus={show}
+        onBlur={hideSoon}
+        onClick={() => (pos ? hide() : show())}
+        onKeyDown={(e) => e.key === 'Escape' && hide()}
+        className="ml-1.5 w-4 h-4 shrink-0 rounded-full border border-slate-300 text-slate-400 text-[10px] font-black leading-none inline-flex items-center justify-center hover:text-brand hover:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      >
+        i
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            ref={tipRef}
+            role="tooltip"
+            onMouseEnter={cancelClose}
+            onMouseLeave={hideSoon}
+            style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
+            className="max-h-[80vh] overflow-y-auto rounded-xl bg-slate-900 text-white text-xs font-normal normal-case tracking-normal leading-relaxed shadow-2xl ring-1 ring-white/10 p-3 space-y-1.5 text-left"
+          >
+            {lines.map((l, i) => (
+              <p key={i}>{l}</p>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
+// Hinglish help for every section; `post` = the vibe post tab
+const helpFor = (post) => {
+  const item = post ? 'post' : 'BOOM'
+  return {
+    switch: [
+      'Yeh batata hai ki users ko abhi kaunsi feed mil rahi hai, aur yahin se use badla jaata hai. BOOM aur Vibe posts ke switch alag hain.',
+      '• Off: sabko purani feed (sabse naya sabse upar). Abhi yahi safe setting hai.',
+      '• Team test: sirf wahi request ranked feed paati hai jisme ?ranked=1 likha ho. Normal app aur website users pe koi asar nahi; team Postman ya test build se check karti hai.',
+      '• A/B test: "A/B share" me jitna % likha hai utne users ko ranked feed, baaki ko purani. Ek user hamesha usi group me rehta hai, to uski feed baar-baar nahi badalti.',
+      '• On: sabko ranked feed.',
+      'Badlav 1 minute me app aur website dono par lag jaata hai, app update nahi chahiye. Kuch bhi gadbad lage to Off dabao: 1 minute me purani feed wapas.',
+    ],
+    scored: post
+      ? ['Kitne vibe posts ko background worker ne score diya (har 5 minute update hota hai).', 'Neeche wala number: kitne public posts kisi ko bhi dikhaye ja sakte hain. Private posts aur private profile wale posts isme nahi gine jaate, woh sirf apne connections ko hi dikhte hain.']
+      : ['Kitne BOOMs ko background worker ne score diya (har 5 minute update hota hai).', 'Neeche wala number: kitne abhi feed me dikh sakte hain. Deleted, suspended ya abhi process ho rahe videos isme nahi aate.'],
+    heldBackCount: [`Kitne ${item}s shak wale views ki wajah se roke gaye hain. Inhe naye logon ko nahi dikhaya jaata aur ye aage nahi badhte.`, 'Poori list neeche "Held back for suspicious views" me hai.'],
+    compare: [
+      `Yeh table do group ki tulna karti hai: "Ranked" = jinko us din ranked ${post ? 'post' : 'BOOM'} feed mili, "Newest first" = jinko purani feed mili. Yeh tabhi bharti hai jab switch Team test, A/B ya On ho.`,
+      post
+        ? 'Sabse zaroori line (main measure): 100 posts dekhne par kitni baar tagged vendor ya profile par tap hua, ya comment aaya.'
+        : 'Sabse zaroori line (main measure): 100 views par kitne logon ne Book / Call / Chat / WhatsApp dabaya.',
+      'Difference column: green = ranked feed behtar, red = buri, grey = lagbhag barabar. 7 / 14 / 30 days se dekhne ka samay chuno.',
+      'Numbers har 6 ghante me bante hain (India ke din ke hisaab se). "Back after 7 days" 7 din baad hi aata hai.',
+      'Kab rokna hai: "Back after 7 days" 3% se zyada gire, reports 20% se zyada badhein' + (post ? '' : ', ya "Views to new vendors" aadha ho jaaye') + ', to switch Off kar do.',
+    ],
+    heldBack: [
+      `Jab kisi ${item} ko 100 se zyada log dekh lein aur unme se aadhe se zyada accounts 3 din se kam purane hon, to shak hota hai ki views fake ya kharide hue hain. Aise ${item}s yahan aate hain aur feed me aage nahi badhte.`,
+      'Columns: All viewers = kul dekhne wale, New accounts = unme kitne % naye accounts the, Posted = kab dala gaya.',
+      `Agar check karke sab sahi lage to "Clear flag" dabao: ${item} wapas normal ho jaata hai aur dobara flag nahi hota. Yeh button sirf Content Moderation ki full permission walon ko dikhta hai.`,
+      ...(post ? ['Roka gaya post bhi uske apne connections ko dikhta rehta hai.'] : []),
+    ],
+    top: [
+      post
+        ? 'Ranked feed me abhi sabse upar jaane wale 50 public posts. Private posts yahan kabhi nahi aate.'
+        : 'Ranked feed me abhi sabse upar jaane wale 50 BOOMs. Isse check karo ki galat ya kharab content upar to nahi ja raha.',
+      `Quality: 1.00 = average ${item}. Usse zyada = achha content (log zyada dekhte, tap, share, save karte hain).`,
+      `Score: quality jo time ke saath ghat-ti hai (${post ? 'har 36' : 'har 72'} ghante me aadhi), taaki purana content dheere dheere neeche jaaye.`,
+      post
+        ? 'Real looks: kitne % logon ne photo 3 second ya zyada dekhi. Taps: tagged vendor ya profile par tap. Comments: comments ki ginti.'
+        : 'Completion: kitne % logon ne BOOM poora dekha. Intent taps: Book / Call / Chat / WhatsApp dabane wale.',
+      `Test stage: naya ${item} pehle chhote audience par test hota hai (${post ? '100 / 500 / 2500' : '300 / 1500 / 7500'} log). Achha chala to agle stage me bade audience tak jaata hai. "(testing)" = abhi test chal raha hai, "Done" = saare stage paar.`,
+      'Har user ki feed alag hoti hai: uska shehar, jinko woh follow karta hai aur jo use pasand hai, sab mila ke.',
+    ],
+    worker: [
+      'Background me ek alag program (jashanz-ranker) chalta hai jo scores update karta hai. Yeh table uske har kaam ka haal dikhati hai.',
+      'Last run = aakhri baar kab sahi chala, Took = kitna time laga, Last error = aakhri galti (khaali ho to sab theek).',
+      'Agar "Last run" kaafi purana ho ya error dikhe, to scores update nahi ho rahe: server team ko batao. Users ki feed phir bhi chalti rahti hai.',
+    ],
+  }
+}
+
+function Card({ title, children, right, info }) {
   return (
     <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden">
       <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
-        <h2 className="text-sm font-black text-slate-700">{title}</h2>
+        <h2 className="text-sm font-black text-slate-700 flex items-center">{title}{info && <InfoTip lines={info} />}</h2>
         {right}
       </div>
       {children}
@@ -102,6 +259,10 @@ export default function FeedHealthPage() {
   const [actionError, setActionError] = useState('')
   const [range, setRange] = useState(7)
   const [kind, setKind] = useState('boom')
+  // switch change waiting for confirmation: { mode, percent }
+  const [pending, setPending] = useState(null)
+  const [percentInput, setPercentInput] = useState('10')
+  const [saving, setSaving] = useState(false)
   const isPost = kind === 'post'
 
   const load = useCallback(() => {
@@ -120,6 +281,33 @@ export default function FeedHealthPage() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load()'s own setState calls are the fetch-on-mount trigger
   useEffect(() => { load() }, [load])
+
+  const saveSwitch = async () => {
+    if (!pending) return
+    setSaving(true)
+    setActionError('')
+    try {
+      await setRankingSwitch(kind, pending.mode, pending.percent)
+      setPending(null)
+      setStatus(await getRankingStatus())
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not change the ranking switch.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const chooseMode = (mode) => {
+    setActionError('')
+    if (mode === 'percent') {
+      const n = Number(percentInput)
+      if (!Number.isInteger(n) || n < 1 || n > 100) {
+        setActionError('Enter a whole number from 1 to 100 for the A/B test.')
+        return
+      }
+      setPending({ mode, percent: n })
+    } else setPending({ mode })
+  }
 
   const clearFlag = async (item) => {
     setClearing(item._id)
@@ -143,6 +331,7 @@ export default function FeedHealthPage() {
   const feed = status ? (isPost ? status.post : status) : null
   const modeText = modeTextOf(feed)
   const metrics = isPost ? POST_METRICS : METRICS
+  const help = helpFor(isPost)
   const itemWord = isPost ? 'post' : 'BOOM'
 
   return (
@@ -153,7 +342,7 @@ export default function FeedHealthPage() {
           <p className="text-sm text-slate-500 mt-0.5">How the ranked {isPost ? 'vibe post' : 'BOOM'} feed does against the newest-first feed, what it puts on top, and {itemWord}s held back for suspicious views</p>
           <div className="flex gap-1.5 mt-3">
             {KINDS.map((k) => (
-              <button key={k.key} onClick={() => setKind(k.key)} className={`px-3.5 py-1.5 rounded-lg text-xs font-bold ${kind === k.key ? 'bg-brand text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>
+              <button key={k.key} onClick={() => { setKind(k.key); setPending(null) }} className={`px-3.5 py-1.5 rounded-lg text-xs font-bold ${kind === k.key ? 'bg-brand text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>
                 {k.label}
               </button>
             ))}
@@ -174,17 +363,63 @@ export default function FeedHealthPage() {
       {feed && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-white rounded-2xl border border-slate-100 p-4 lg:col-span-2">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Ranking switch</p>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide flex items-center">Ranking switch<InfoTip lines={help.switch} /></p>
             <p className="text-base font-black text-slate-800 mt-1">{modeText}</p>
-            <p className="text-xs text-slate-400 mt-1">Settings version {feed.version}. Changed on the server only (rankingConfig{isPost ? ', --kind=post' : ''}).</p>
+            <p className="text-xs text-slate-400 mt-1">Settings version {feed.version}. A change reaches every app and the website within a minute; no app update needed.</p>
+            {canAct ? (
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SWITCH_OPTIONS.map((o) => {
+                    const current = feed.mode === o.mode
+                    return (
+                      <button
+                        key={o.mode}
+                        title={o.hint}
+                        onClick={() => chooseMode(o.mode)}
+                        disabled={saving || (current && o.mode !== 'percent')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold disabled:cursor-default ${current ? 'bg-brand text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                      >
+                        {o.label}
+                      </button>
+                    )
+                  })}
+                  <label className="flex items-center gap-1 text-xs text-slate-500 ml-1">
+                    A/B share
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={percentInput}
+                      onChange={(e) => setPercentInput(e.target.value)}
+                      className="w-16 px-2 py-1 rounded-lg border border-slate-200 text-xs"
+                    />
+                    %
+                  </label>
+                </div>
+                {pending && (
+                  <div className="rounded-xl bg-warning/10 px-3 py-2.5 text-xs text-slate-700">
+                    <p className="font-bold">
+                      Change the {isPost ? 'vibe post' : 'BOOM'} feed to: {pending.mode === 'percent' ? `A/B test, ranked for ${pending.percent}% of viewers` : SWITCH_OPTIONS.find((o) => o.mode === pending.mode).label}?
+                    </p>
+                    <p className="mt-0.5 text-slate-500">{SWITCH_OPTIONS.find((o) => o.mode === pending.mode).hint}. Off brings the old feed back within a minute.</p>
+                    <div className="flex gap-2 mt-2">
+                      <button onClick={saveSwitch} disabled={saving} className="px-3 py-1.5 rounded-lg bg-brand text-white font-bold disabled:opacity-40">{saving ? 'Saving…' : 'Confirm'}</button>
+                      <button onClick={() => setPending(null)} disabled={saving} className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-600">Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 mt-2">Only staff with full Content Moderation access can change it.</p>
+            )}
           </div>
           <div className="bg-white rounded-2xl border border-slate-100 p-4">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">{isPost ? 'Posts' : 'BOOMs'} scored</p>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide flex items-center">{isPost ? 'Posts' : 'BOOMs'} scored<InfoTip lines={help.scored} /></p>
             <p className="text-2xl font-black text-slate-800 mt-1">{feed.counts.scored}</p>
             <p className="text-xs text-slate-400 mt-1">{isPost ? `${feed.counts.discoverable} public ones can be shown to anyone` : `${feed.counts.eligible} can be shown`}</p>
           </div>
           <div className="bg-white rounded-2xl border border-slate-100 p-4">
-            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Held back</p>
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide flex items-center">Held back<InfoTip lines={help.heldBackCount} /></p>
             <p className={`text-2xl font-black mt-1 ${feed.counts.flagged ? 'text-warning' : 'text-slate-800'}`}>{feed.counts.flagged}</p>
             <p className="text-xs text-slate-400 mt-1">suspicious views, see below</p>
           </div>
@@ -193,6 +428,7 @@ export default function FeedHealthPage() {
 
       <Card
         title="Ranked vs newest-first"
+        info={help.compare}
         right={
           <div className="flex gap-1.5">
             {[7, 14, 30].map((d) => (
@@ -245,7 +481,7 @@ export default function FeedHealthPage() {
         )}
       </Card>
 
-      <Card title={`Held back for suspicious views (${flagged.length})`}>
+      <Card title={`Held back for suspicious views (${flagged.length})`} info={help.heldBack}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50/70 border-b border-slate-100">
@@ -276,7 +512,7 @@ export default function FeedHealthPage() {
         </div>
       </Card>
 
-      <Card title={isPost ? 'Top 50 public posts in the ranked feed' : 'Top 50 in the ranked feed'}>
+      <Card title={isPost ? 'Top 50 public posts in the ranked feed' : 'Top 50 in the ranked feed'} info={help.top}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50/70 border-b border-slate-100">
@@ -332,7 +568,7 @@ export default function FeedHealthPage() {
       </Card>
 
       {status?.jobs?.length > 0 && (
-        <Card title="Ranking worker">
+        <Card title="Ranking worker" info={help.worker}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50/70 border-b border-slate-100"><tr><Th>Job</Th><Th>Last run</Th><Th>Took</Th><Th>Last error</Th></tr></thead>

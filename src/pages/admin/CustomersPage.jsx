@@ -29,8 +29,24 @@ const IconX = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" 
 const IconTrash = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
 
 /* ── Customer Detail Modal ── */
+// A customer's profile photo full screen: a tap anywhere or Esc closes it.
+function PhotoViewer({ src, alt, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/90 flex items-center justify-center p-6 cursor-zoom-out" onClick={onClose}>
+      <button type="button" onClick={onClose} aria-label="Close" className="absolute top-5 right-5 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-xl">&times;</button>
+      <img src={src} alt={alt} className="max-w-full max-h-[90vh] rounded-xl object-contain" onClick={(e) => e.stopPropagation()} />
+    </div>
+  )
+}
+
 function CustomerDetailModal({ cust, onClose, onToggleStatus }) {
   const [tab, setTab] = useState('Profile')
+  const [photoOpen, setPhotoOpen] = useState(false)
   const tabs = ['Profile', 'Booking History']
   const [bookings, setBookings] = useState([])
   const [bookingsLoading, setBookingsLoading] = useState(false)
@@ -69,7 +85,7 @@ function CustomerDetailModal({ cust, onClose, onToggleStatus }) {
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
             {cust.profileImg
-              ? <img src={cust.profileImg} alt={cust.name} className="w-10 h-10 rounded-xl object-cover" />
+              ? <button type="button" onClick={() => setPhotoOpen(true)} title="View photo" className="shrink-0 cursor-zoom-in"><img src={cust.profileImg} alt={cust.name} className="w-10 h-10 rounded-xl object-cover" /></button>
               : <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 font-black">{(cust.name || cust.username || '?')[0]?.toUpperCase()}</div>}
             <div>
               <h3 className="font-black text-slate-800 text-base">{cust.name || cust.username || cust.phoneNumber || 'Unnamed user'}</h3>
@@ -153,6 +169,7 @@ function CustomerDetailModal({ cust, onClose, onToggleStatus }) {
           </button>
         </div>
       </div>
+      {photoOpen && <PhotoViewer src={cust.profileImg} alt={cust.name || cust.username || ""} onClose={() => setPhotoOpen(false)} />}
     </div>
   )
 }
@@ -291,7 +308,16 @@ export default function CustomersPage() {
                 <tr key={cust._id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-xs font-black shrink-0">{(cust.name || cust.username || '?')[0]?.toUpperCase()}</div>
+                      {/* the customer's photo (small copy first, the original if it is missing); no photo: the first letter */}
+                      {cust.profileImg
+                        ? <img
+                            src={cust.profileImgThumb || cust.profileImg}
+                            onError={(e) => { if (cust.profileImgThumb && e.currentTarget.getAttribute('src') !== cust.profileImg) e.currentTarget.src = cust.profileImg }}
+                            alt=""
+                            loading="lazy"
+                            className="w-7 h-7 rounded-lg object-cover shrink-0"
+                          />
+                        : <div className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-xs font-black shrink-0">{(cust.name || cust.username || '?')[0]?.toUpperCase()}</div>}
                       <div>
                         <p className="font-bold text-xs text-slate-800 leading-tight">{cust.name || cust.username || cust.phoneNumber || 'Unnamed'}</p>
                         <p className="text-[11px] text-slate-400">@{cust.username || '—'}</p>

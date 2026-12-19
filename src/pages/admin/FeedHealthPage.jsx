@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { getRankingStatus, getRankingMetrics, getTopRanked, getFlagged, clearFlag as clearFlagApi, setRankingSwitch } from '../../api/ranking'
 import { ApiError } from '../../api/client'
 import { usePermissions } from '../../context/PermissionsContext'
+import FeedRankingGuide from './FeedRankingGuide'
 
 // Feed health: how the ranked BOOM feed and the ranked vibe post feed do against the plain (newest first) feed, what
 // they put on top, and items held back for suspicious traffic. Read only, except "Clear flag" (contentModeration FULL).
@@ -263,6 +264,8 @@ export default function FeedHealthPage() {
   const [pending, setPending] = useState(null)
   const [percentInput, setPercentInput] = useState('10')
   const [saving, setSaving] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const closeGuide = useCallback(() => setGuideOpen(false), [])
   const isPost = kind === 'post'
 
   const load = useCallback(() => {
@@ -348,10 +351,16 @@ export default function FeedHealthPage() {
             ))}
           </div>
         </div>
-        <button onClick={load} disabled={loading} className="px-4 py-2 rounded-xl text-sm font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 disabled:opacity-40">
-          {loading ? 'Loading…' : 'Refresh'}
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => setGuideOpen(true)} className="px-4 py-2 rounded-xl text-sm font-bold bg-brand/10 text-brand border border-brand/20 hover:bg-brand/15">
+            How ranking works
+          </button>
+          <button onClick={load} disabled={loading} className="px-4 py-2 rounded-xl text-sm font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 disabled:opacity-40">
+            {loading ? 'Loading…' : 'Refresh'}
+          </button>
+        </div>
       </div>
+      {guideOpen && <FeedRankingGuide onClose={closeGuide} initialKind={kind} status={status} />}
 
       {error && <div className="bg-danger/8 text-danger rounded-xl px-4 py-3 text-sm font-semibold">{error}</div>}
       {actionError && <div className="bg-danger/8 text-danger rounded-xl px-4 py-3 text-sm font-semibold">{actionError}</div>}

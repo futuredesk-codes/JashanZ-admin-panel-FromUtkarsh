@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { financeLogin } from '../../api/finance'
 import { ApiError } from '../../api/client'
+import ForgotPasswordPanel from '../../components/ForgotPasswordPanel'
 import { decodeJwtPayload } from '../../utils/jwt'
 import { useFinanceAuth } from '../../context/FinanceAuthContext'
 
@@ -16,6 +17,9 @@ export default function FinanceLoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  // 'forgot' shows the Forgot password steps in place of the sign-in form
+  const [mode, setMode] = useState('login')
+  const [notice, setNotice] = useState('')
   const set = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
 
   const canSubmit = form.username.trim().length >= 3 && form.password.length >= 1
@@ -70,6 +74,13 @@ export default function FinanceLoginPage() {
 
       <div className="flex-1 flex items-center justify-center p-8 bg-white rounded-l-3xl">
         <div className="w-full max-w-sm">
+          {mode === 'forgot' ? (
+            <ForgotPasswordPanel
+              initialUsername={form.username.trim()}
+              onBack={() => setMode('login')}
+              onDone={(name) => { setForm({ username: name, password: '' }); setError(''); setNotice('Password changed. Sign in with your new password.'); setMode('login') }}
+            />
+          ) : (<>
           <h2 className="text-2xl font-black text-slate-800 mb-1">Finance Login</h2>
           <p className="text-slate-500 text-sm mb-8">Access the finance portal</p>
           <div className="space-y-4">
@@ -84,7 +95,12 @@ export default function FinanceLoginPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-slate-600">Password</label>
+                <button type="button" onClick={() => { setError(''); setNotice(''); setMode('forgot') }} className="text-xs font-semibold text-brand hover:underline">
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -108,6 +124,7 @@ export default function FinanceLoginPage() {
                 </button>
               </div>
             </div>
+            {notice && !error && <p className="text-sm text-success font-semibold">{notice}</p>}
             {error && <p className="text-sm text-danger font-semibold">{error}</p>}
             <button
               onClick={handleSubmit}
@@ -117,6 +134,7 @@ export default function FinanceLoginPage() {
               {loading ? 'Signing in...' : 'Login to Finance Portal'}
             </button>
           </div>
+          </>)}
         </div>
       </div>
     </div>

@@ -83,7 +83,7 @@ const PORTAL_LABELS = { ADMIN: 'Admin Portal', SUPPORT: 'Support Portal', FINANC
 
 /** Add User Modal — name + username + password + role + optional photo. Fine-grained page access is still set afterwards via "Manage". */
 function AddUserModal({ entityLabel, createRole, roles = [], onClose, onCreated }) {
-  const [form, setForm] = useState({ name: '', username: '', password: '', role: createRole, profileImg: '' })
+  const [form, setForm] = useState({ name: '', username: '', password: '', role: createRole, profileImg: '', email: '' })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -98,6 +98,7 @@ function AddUserModal({ entityLabel, createRole, roles = [], onClose, onCreated 
         name: form.name,
         username: form.username,
         password: form.password,
+        ...(form.email.trim() ? { email: form.email.trim() } : {}),
         role: form.role,
         profileImg: form.profileImg || undefined,
       })
@@ -146,6 +147,11 @@ function AddUserModal({ entityLabel, createRole, roles = [], onClose, onCreated 
             <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">Password</label>
             <input required minLength={8} type="password" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-brand/20" placeholder="Min. 8 characters" value={form.password} onChange={e => set('password', e.target.value)} />
           </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">Email <span className="normal-case font-normal text-slate-400">(for Forgot password)</span></label>
+            <input type="email" maxLength={200} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-brand/20" placeholder="name@example.com" value={form.email} onChange={e => set('email', e.target.value)} />
+            <p className="text-[11px] text-slate-400 mt-1">The reset code is sent here. Without an email this person cannot reset their own password.</p>
+          </div>
 
           <p className="text-xs text-slate-400 leading-relaxed">Page access can be set afterwards from the <strong>Manage</strong> action on this user's row.</p>
 
@@ -163,7 +169,7 @@ function AddUserModal({ entityLabel, createRole, roles = [], onClose, onCreated 
 
 /** Edit User Modal — name + username + role + photo always, password only if the admin wants to change it. */
 function EditUserModal({ user, entityLabel, roles = [], onClose, onUpdated }) {
-  const [form, setForm] = useState({ name: user.name ?? '', username: user.username, password: '', profileImg: user.profileImg ?? '', role: user.role })
+  const [form, setForm] = useState({ name: user.name ?? '', username: user.username, password: '', profileImg: user.profileImg ?? '', role: user.role, email: user.email ?? '' })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -174,7 +180,7 @@ function EditUserModal({ user, entityLabel, roles = [], onClose, onUpdated }) {
     setError('')
     setSaving(true)
     try {
-      const payload = { name: form.name, username: form.username, profileImg: form.profileImg, role: form.role }
+      const payload = { name: form.name, username: form.username, profileImg: form.profileImg, role: form.role, email: form.email.trim() }
       if (form.password) payload.password = form.password
       await updateStaff(user._id, payload)
       onUpdated()
@@ -222,6 +228,11 @@ function EditUserModal({ user, entityLabel, roles = [], onClose, onUpdated }) {
           <div>
             <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">New Password</label>
             <input minLength={8} type="password" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-brand/20" placeholder="Leave blank to keep current password" value={form.password} onChange={e => set('password', e.target.value)} />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide block mb-1.5">Email <span className="normal-case font-normal text-slate-400">(for Forgot password)</span></label>
+            <input type="email" maxLength={200} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-brand/20" placeholder="name@example.com" value={form.email} onChange={e => set('email', e.target.value)} />
+            <p className="text-[11px] text-slate-400 mt-1">The reset code is sent here. Without an email this person cannot reset their own password.</p>
           </div>
 
           {error && <p className="text-sm text-danger font-semibold">{error}</p>}

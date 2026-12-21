@@ -4,6 +4,7 @@ import { login } from '../../api/auth'
 import { ApiError } from '../../api/client'
 import { decodeJwtPayload } from '../../utils/jwt'
 import { useAdminAuth } from '../../context/AdminAuthContext'
+import ForgotPasswordPanel from '../../components/ForgotPasswordPanel'
 
 const ALLOWED_ROLES = ['SUPER_ADMIN', 'ADMIN']
 
@@ -15,6 +16,9 @@ export default function AdminLoginPage() {
   const [showPw, setShowPw] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // 'forgot' shows the Forgot password steps in place of the sign-in form
+  const [mode, setMode] = useState('login')
+  const [notice, setNotice] = useState('')
 
   const canSubmit = username.trim().length >= 3 && password.length >= 1
 
@@ -100,17 +104,25 @@ export default function AdminLoginPage() {
       {/* Right panel */}
       <div className="flex-1 flex items-center justify-center p-8 bg-white rounded-l-3xl">
         <div className="w-full max-w-sm">
+          {mode === 'forgot' ? (
+            <ForgotPasswordPanel
+              initialUsername={username.trim()}
+              onBack={() => setMode('login')}
+              onDone={(name) => { setUsername(name); setPassword(''); setError(''); setNotice('Password changed. Sign in with your new password.'); setMode('login') }}
+            />
+          ) : (<>
           <div className="mb-8">
             <h2 className="text-2xl font-black text-slate-800 mb-1">Welcome back</h2>
-            <p className="text-slate-500 text-sm">Sign in with your admin username and password</p>
+            <p className="text-slate-500 text-sm">Sign in with your email and password</p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">Username</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Email</label>
               <input
                 autoFocus
-                placeholder="Enter admin username"
+                autoComplete="username"
+                placeholder="Enter your email (or username)"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && canSubmit && handleSubmit()}
@@ -119,7 +131,12 @@ export default function AdminLoginPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-slate-600">Password</label>
+                <button type="button" onClick={() => { setError(''); setNotice(''); setMode('forgot') }} className="text-xs font-semibold text-brand hover:underline">
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <input
                   type={showPw ? 'text' : 'password'}
@@ -142,6 +159,9 @@ export default function AdminLoginPage() {
               </div>
             </div>
 
+            {notice && !error && (
+              <p className="text-sm text-success font-semibold">{notice}</p>
+            )}
             {error && (
               <p className="text-sm text-danger font-semibold">{error}</p>
             )}
@@ -164,6 +184,7 @@ export default function AdminLoginPage() {
           <p className="text-center text-xs text-slate-400 mt-6">
             This is a secure admin area. Unauthorized access attempts are monitored.
           </p>
+          </>)}
         </div>
       </div>
     </div>

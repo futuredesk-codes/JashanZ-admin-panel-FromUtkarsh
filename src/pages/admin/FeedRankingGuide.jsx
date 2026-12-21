@@ -10,15 +10,16 @@ const KIND_DATA = {
     word: 'BOOM',
     halfLife: '72 ghante (3 din)',
     signals: [
-      ['Kitna video dekha', '20%'],
-      ['Booking / chat / call / WhatsApp / link tap', '20%'],
-      ['Pura video dekha', '15%'],
-      ['Share', '15%'],
-      ['Save', '10%'],
-      ['Profile kholi', '7%'],
-      ['Dobara chalaya (loop)', '5%'],
-      ['Comment', '4%'],
-      ['Like', '4%'],
+      ['Asli booking: BOOM dekhne / like / save ke 7 din ke andar us vendor ki booking (sirf bonus)', '25%'],
+      ['Kitna video dekha', '15%'],
+      ['Book / chat / call / WhatsApp / link tap', '15%'],
+      ['Share', '12%'],
+      ['Pura video dekha', '10%'],
+      ['Save', '8%'],
+      ['Profile kholi', '6%'],
+      ['Dobara chalaya (loop)', '3%'],
+      ['Comment', '3%'],
+      ['Like', '3%'],
     ],
     stages: ['300', '1,500', '7,500'],
     pools: [
@@ -176,6 +177,9 @@ export default function FeedRankingGuide({ onClose, initialKind = 'boom', status
           <Step n="3" title="Quality: log ise kitna pasand kar rahe hain">
             <p>Har action ko platform ke average se compare kiya jata hai. Average se 2 guna share mile to share ka "lift" 2 hai. Phir in weights se jod kar <b>quality</b> banti hai:</p>
             <Table head={['Action', 'Weight']} rows={d.signals} />
+            {!isPost && (
+              <p><b>Booking sabse bada signal hai:</b> booking kis BOOM se aayi yeh save nahi hota, isliye user ne vendor ka jo bhi BOOM booking se 7 din pehle tak dekha (ya like / save / share kiya) use credit milta hai, ek user ka ek baar. Cancel aur bina payment wali booking nahi ginti. Booking na ho to score nahi ghatta (zyaadatar log booking nahi karte), booking ho to BOOM upar jaata hai.</p>
+            )}
             <ul className="list-disc pl-4 space-y-1">
               <li><b>Kam data par bharosa kam:</b> har {d.word} ke saath 30 "average" viewers jode jaate hain. 2 viewers me 2 likes se koi top par nahi jaata.</li>
               <li><b>Ek cheez sab kuch nahi:</b> kisi bhi action ka lift 4 se zyada nahi gina jaata.</li>
@@ -206,7 +210,7 @@ export default function FeedRankingGuide({ onClose, initialKind = 'boom', status
           </Step>
 
           <Step n="7" title="User ki pasand (taste)">
-            <p>Har 30 minute me har active user ki pasand banti hai: kaunsi categories aur kaunse creators ke saath woh judta hai (booking tap, share, save, pura dekhna, like, follow). Purani pasand roz thodi kam hoti jaati hai (3% roz).</p>
+            <p>Har 30 minute me har active user ki pasand banti hai: kaunsi categories aur kaunse creators ke saath woh judta hai. Sabse zyada points <b>asli booking</b> ko (6), phir booking tap (3), share / save (2), pura dekhna, like, follow. Purani pasand roz thodi kam hoti jaati hai (3% roz).</p>
             <p>BOOMs aur posts dono ki pasand ek hi jagah judti hai. Kisi creator par 2 baar "Not interested" = woh creator us user ko nahi dikhega.</p>
           </Step>
 

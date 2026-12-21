@@ -218,7 +218,7 @@ const helpFor = (post) => {
       `Score: quality jo time ke saath ghat-ti hai (${post ? 'har 36' : 'har 72'} ghante me aadhi), taaki purana content dheere dheere neeche jaaye.`,
       post
         ? 'Real looks: kitne % logon ne photo 3 second ya zyada dekhi. Taps: tagged vendor ya profile par tap. Comments: comments ki ginti.'
-        : 'Completion: kitne % logon ne BOOM poora dekha. Intent taps: Book / Call / Chat / WhatsApp dabane wale.',
+        : 'Completion: kitne % logon ne BOOM poora dekha. Intent taps: Book / Call / Chat / WhatsApp dabane wale. Bookings: jinhone BOOM dekhne ke 7 din ke andar us vendor ki booking ki (sabse bada signal).',
       `Test stage: naya ${item} pehle chhote audience par test hota hai (${post ? '100 / 500 / 2500' : '300 / 1500 / 7500'} log). Achha chala to agle stage me bade audience tak jaata hai. "(testing)" = abhi test chal raha hai, "Done" = saare stage paar.`,
       'Har user ki feed alag hoti hai: uska shehar, jinko woh follow karta hai aur jo use pasand hai, sab mila ke.',
     ],
@@ -528,7 +528,7 @@ export default function FeedHealthPage() {
               {isPost ? (
                 <tr><Th>#</Th><Th>Post</Th><Th>Maker</Th><Th>City</Th><Th>Quality</Th><Th>Score</Th><Th>Viewers</Th><Th>Real looks</Th><Th>Taps</Th><Th>Comments</Th><Th>Test stage</Th></tr>
               ) : (
-                <tr><Th>#</Th><Th>BOOM</Th><Th>Maker</Th><Th>City</Th><Th>Quality</Th><Th>Score</Th><Th>Viewers</Th><Th>Completion</Th><Th>Intent taps</Th><Th>Test stage</Th></tr>
+                <tr><Th>#</Th><Th>BOOM</Th><Th>Maker</Th><Th>City</Th><Th>Quality</Th><Th>Score</Th><Th>Viewers</Th><Th>Completion</Th><Th>Intent taps</Th><Th>Bookings</Th><Th>Test stage</Th></tr>
               )}
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -561,6 +561,7 @@ export default function FeedHealthPage() {
                     <>
                       <td className="px-4 py-3 text-xs text-slate-600">{pct(item.completionRate)}</td>
                       <td className="px-4 py-3 text-xs text-slate-600">{item.intents}</td>
+                      <td className="px-4 py-3 text-xs font-bold text-slate-700">{item.bookings ?? 0}</td>
                     </>
                   )}
                   <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{item.stage >= 3 ? 'Done' : `${item.stage}${item.inWave ? ' (testing)' : ''}`}</td>

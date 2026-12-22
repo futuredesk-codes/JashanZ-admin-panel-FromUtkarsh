@@ -141,7 +141,7 @@ function AddEditModal({ editing, categories, onClose, onSave }) {
   }
 
   const uploadMedia = async (file, previewFile = file) => {
-    const { presignedUrl, fileUrl } = await getPresignedUrl(file.name, file.type, 'circles')
+    const { presignedUrl, fileUrl } = await getPresignedUrl(file.name, file.type, 'circles', file.size)
     await uploadToPresignedUrl(presignedUrl, file)
     return {
       url: fileUrl,

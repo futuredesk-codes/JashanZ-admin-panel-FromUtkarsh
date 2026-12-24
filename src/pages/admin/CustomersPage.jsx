@@ -20,6 +20,8 @@ const BOOKING_STYLES = {
 
 const fmtMoney = n => `₹${(n || 0).toLocaleString('en-IN')}`
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'
+// a date of birth has no time: read it as UTC so it never moves a day in another timezone
+const fmtDob = d => d ? new Date(d).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '—'
 
 /* ── Icons ── */
 const IconEye = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -112,6 +114,7 @@ function CustomerDetailModal({ cust, onClose, onToggleStatus }) {
               {[
                 ['Full Name', cust.name || '—'], ['Username', cust.username || '—'],
                 ['Phone', cust.phoneNumber || '—'], ['Email', cust.email || '—'],
+                ['Date of Birth', fmtDob(cust.dob)],
                 ['Profile Complete', cust.isProfileComplete ? 'Yes' : 'No'],
                 ['Phone Verified', cust.isVerified ? 'Yes' : 'No'],
                 ['Total Bookings', cust.bookingsCount], ['Total Spent', fmtMoney(cust.totalSpent)],

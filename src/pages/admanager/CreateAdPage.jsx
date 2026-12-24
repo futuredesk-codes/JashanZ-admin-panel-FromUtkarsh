@@ -75,7 +75,7 @@ export default function CreateAdPage() {
     setError('')
     setUploading(true)
     try {
-      const { presignedUrl, fileUrl } = await getPresignedUrl(file.name, file.type, 'ads')
+      const { presignedUrl, fileUrl } = await getPresignedUrl(file.name, file.type, 'ads', file.size)
       await uploadToPresignedUrl(presignedUrl, file)
       set('imageUrl', fileUrl)
     } catch (err) {

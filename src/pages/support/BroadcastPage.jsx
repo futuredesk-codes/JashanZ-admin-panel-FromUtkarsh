@@ -159,7 +159,7 @@ export default function BroadcastPage() {
     setImageError('')
     setUploading(true)
     try {
-      const { presignedUrl, fileUrl } = await getPresignedUrl(file.name, file.type, 'broadcasts')
+      const { presignedUrl, fileUrl } = await getPresignedUrl(file.name, file.type, 'broadcasts', file.size)
       await uploadToPresignedUrl(presignedUrl, file)
       setImageUrl(fileUrl)
       setImageUrlInput(fileUrl)
